@@ -1,0 +1,730 @@
+:root {
+  --bg: #1a1625;
+  --panel: #2a2140;
+  --accent: #ff5fa2;
+  --accent2: #3ee6e6;
+  --text: #ffffff;
+
+  --left-w: 260px;
+  --right-w: 280px;
+  --bottom-h: 240px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* ---------- LAYOUT ---------- */
+
+body {
+  position: relative;
+  margin: 0;
+  height: 100vh;
+  padding: 8px;
+  gap: 8px;
+  overflow: hidden;
+  user-select: none;
+
+  display: grid;
+  grid-template-columns: var(--left-w) 1fr var(--right-w);
+  grid-template-rows: 52px 1fr var(--bottom-h) 20px;
+  grid-template-areas:
+    "top top top"
+    "left center right"
+    "timeline timeline timeline"
+    "status status status";
+
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 8px 8px;
+
+  color: var(--text);
+  font-family: 'VT323', monospace;
+  font-size: 18px;
+}
+
+.topbar { grid-area: top; }
+/* varsayılan yerleşim; JS kayıtlı düzeni buna göre değiştirir */
+.media-panel { grid-area: left; }
+.preview-panel { grid-area: center; }
+.props-panel { grid-area: right; }
+.timeline { grid-area: timeline; }
+.statusbar { grid-area: status; }
+
+/* ---------- PANELS ---------- */
+
+.panel,
+.topbar {
+  background: var(--panel);
+  border: 3px solid #000000;
+  box-shadow:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.08),
+    4px 4px 0 #000000;
+}
+
+.panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  background: rgba(0, 0, 0, 0.25);
+  border-bottom: 3px solid #000000;
+}
+
+.panel-body {
+  flex: 1;
+  padding: 12px;
+  overflow-y: auto;
+}
+
+h2 {
+  margin: 0;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: var(--accent);
+}
+
+/* ---------- TOP BAR ---------- */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 0 12px;
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 12px;
+  color: var(--accent2);
+}
+
+.logo-icon {
+  width: 14px;
+  height: 14px;
+  background: var(--accent);
+  box-shadow: 4px 4px 0 var(--accent2);
+}
+
+.menu {
+  display: flex;
+  gap: 4px;
+}
+
+.menu-btn {
+  padding: 4px 10px;
+  border: none;
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.menu-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.project-name {
+  margin-left: auto;
+  opacity: 0.6;
+}
+
+/* ---------- BUTTONS ---------- */
+
+.btn {
+  padding: 8px 12px;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 9px;
+  color: var(--text);
+  background: var(--panel);
+  border: 3px solid #000000;
+  box-shadow: 3px 3px 0 #000000;
+  cursor: pointer;
+}
+
+.btn:hover {
+  filter: brightness(1.25);
+}
+
+.btn:active {
+  transform: translate(3px, 3px);
+  box-shadow: none;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #000000;
+}
+
+.btn-small {
+  padding: 6px 8px;
+  font-size: 8px;
+}
+
+.btn-full {
+  width: 100%;
+  margin-top: 16px;
+}
+
+/* ---------- MEDIA ---------- */
+
+.empty {
+  margin-top: 40px;
+  text-align: center;
+  line-height: 1.4;
+  opacity: 0.5;
+}
+
+.media-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 3px solid #000000;
+  cursor: pointer;
+}
+
+.media-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.media-item.active {
+  border-color: var(--accent);
+}
+
+.media-thumb {
+  flex-shrink: 0;
+  width: 44px;
+  height: 30px;
+  background: var(--accent2);
+  border: 2px solid #000000;
+}
+
+.media-text {
+  min-width: 0;
+}
+
+.media-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.media-meta {
+  font-size: 15px;
+  opacity: 0.6;
+}
+
+/* ---------- PREVIEW ---------- */
+
+.stage {
+  position: relative;
+  overflow: hidden;
+  flex: 1;
+  min-height: 0;
+  margin: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000000;
+  border: 3px solid #000000;
+}
+
+video {
+  max-width: 100%;
+  max-height: 100%;
+  image-rendering: pixelated;
+}
+
+.transport {
+  display: flex;
+  flex-wrap: wrap;   /* dar slotta taşmak yerine alt satıra geç */
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+
+.btn-play {
+  min-width: 90px;
+}
+
+.timecode {
+  margin: 0 8px;
+  white-space: nowrap;
+  font-size: 24px;
+  color: var(--accent2);
+}
+
+.tag {
+  padding: 2px 8px;
+  font-size: 16px;
+  color: var(--accent2);
+  background: rgba(0, 0, 0, 0.4);
+  border: 2px solid #000000;
+}
+
+#overlay {
+  position: absolute;
+  cursor: move;
+}
+
+/* ---------- INSPECTOR ---------- */
+
+.tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.tab.active {
+  background: var(--accent2);
+  color: #000000;
+}
+
+.btn-add-text {
+  margin: 0 0 16px 0;
+}
+
+.btn-danger {
+  background: #e04040;
+  color: #000000;
+}
+
+.prop-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.prop-value {
+  color: var(--accent2);
+}
+
+.hint {
+  margin: 0 0 4px 0;
+  font-size: 16px;
+  opacity: 0.6;
+}
+
+/* input, select ve textarea'yı aynı pikselli kutu stiline sok */
+.text-input,
+.select-input,
+.num-input {
+  font-family: 'VT323', monospace;
+  font-size: 18px;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.35);
+  border: 3px solid #000000;
+  outline: none;
+}
+
+.text-input:focus,
+.select-input:focus,
+.num-input:focus {
+  border-color: var(--accent2);
+}
+
+.text-input {
+  width: 100%;
+  margin-bottom: 16px;
+  padding: 6px;
+  resize: vertical;
+}
+
+.select-input {
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+.num-input {
+  width: 80px;
+  padding: 2px 6px;
+}
+
+/* pikselli slider: kare "tutamaç", düz çizgi */
+.range-input {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 10px;
+  margin: 0 0 14px 0;
+  background: rgba(0, 0, 0, 0.45);
+  border: 2px solid #000000;
+  cursor: pointer;
+}
+
+.range-input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 18px;
+  background: var(--accent);
+  border: 3px solid #000000;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -4px 0 14px 0;
+  font-size: 16px;
+  opacity: 0.8;
+  cursor: pointer;
+}
+
+.check-row input {
+  accent-color: var(--accent);
+}
+
+#textProps .btn-full {
+  margin-top: 8px;
+}
+
+/* ---------- THEME PANEL ---------- */
+
+.section-title {
+  margin: 0 0 10px 0;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 8px;
+  opacity: 0.6;
+}
+
+.presets {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 20px;
+}
+
+.preset {
+  flex: 1;
+  padding: 8px 4px;
+  font-size: 7px;
+}
+
+.color-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.color-input {
+  width: 44px;
+  height: 28px;
+  padding: 0;
+  background: none;
+  border: 3px solid #000000;
+  cursor: pointer;
+}
+
+/* ---------- TIMELINE ---------- */
+
+.tools {
+  display: flex;
+  gap: 6px;
+}
+
+.tool.active {
+  background: var(--accent2);
+  color: #000000;
+}
+
+.timeline-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.track-labels {
+  flex-shrink: 0;
+  width: 110px;
+  background: rgba(0, 0, 0, 0.2);
+  border-right: 3px solid #000000;
+}
+
+.ruler-spacer {
+  height: 28px;
+  border-bottom: 3px solid #000000;
+}
+
+.track-label {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 8px;
+  color: var(--accent);
+  border-bottom: 2px solid rgba(0, 0, 0, 0.5);
+}
+
+.track-area {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.ruler {
+  position: relative;
+  height: 28px;
+  border-bottom: 3px solid #000000;
+  background-image:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.4) 0 2px, transparent 2px 10%),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.15) 0 2px, transparent 2px 2%);
+  background-size: 100% 100%, 100% 8px;
+  background-position: 0 0, 0 100%;
+  background-repeat: no-repeat;
+}
+
+.ruler-label {
+  position: absolute;
+  top: 2px;
+  padding-left: 5px;
+  font-size: 15px;
+  opacity: 0.6;
+}
+
+.track {
+  position: relative;
+  height: 48px;
+  border-bottom: 2px solid rgba(0, 0, 0, 0.5);
+}
+
+.clip {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  color: #000000;
+  background: var(--accent);
+  border: 3px solid #000000;
+}
+
+.clip-audio {
+  background-color: var(--accent2);
+  background-image: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.25) 0 2px, transparent 2px 6px);
+}
+
+/* yazı klipleri: sürüklenebilir, kenarlarından kısaltılabilir */
+.clip-text.selected {
+  outline-color: var(--accent);
+}
+
+.clip-text {
+  bottom: auto;
+  min-height: 6px;
+  border-width: 2px;
+  font-size: 15px;
+  line-height: 1;
+  width: auto;
+  padding: 0 10px;
+  background: var(--text);
+  cursor: grab;
+}
+
+.clip.selected {
+  outline: 3px dashed var(--text);
+  outline-offset: 2px;
+}
+
+.clip {
+  cursor: grab;
+}
+
+/* CUT aracı seçiliyken klipler makas imleci gibi davranır */
+body.tool-cut .clip {
+  cursor: crosshair;
+}
+
+body.tool-cut .clip-handle {
+  display: none;
+}
+
+.clip-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: rgba(0, 0, 0, 0.35);
+  cursor: ew-resize;
+}
+
+.clip-handle-left { left: 0; }
+.clip-handle-right { right: 0; }
+
+.playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background: var(--text);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.playhead::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -5px;
+  width: 12px;
+  height: 12px;
+  background: var(--text);
+}
+
+/* ---------- RESIZERS ---------- */
+
+.resizer {
+  position: absolute;
+  z-index: 10;
+}
+
+/* absolute bir grid çocuğu, kendi grid-area'sını kutu olarak kullanır */
+.resizer-right { grid-area: left; }
+.resizer-left { grid-area: right; }
+.resizer-top { grid-area: timeline; }
+
+/* dikey tutamaçlar: slotun yanındaki 8px boşluğu kaplar */
+.resizer-right,
+.resizer-left {
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+}
+
+.resizer-right { right: -8px; }
+.resizer-left { left: -8px; }
+
+.resizer-top {
+  left: 0;
+  right: 0;
+  top: -8px;
+  height: 8px;
+  cursor: row-resize;
+}
+
+/* ortadaki pikselli "tutma" işareti */
+.resizer::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--accent2);
+  border: 2px solid #000000;
+  opacity: 0;
+}
+
+.resizer-right::after,
+.resizer-left::after {
+  width: 8px;
+  height: 32px;
+}
+
+.resizer-top::after {
+  width: 32px;
+  height: 8px;
+}
+
+.resizer:hover::after,
+.resizer.dragging::after {
+  opacity: 1;
+}
+
+/* sürüklerken her yerde doğru imleç, video vs. mouse'u çalmasın */
+body.resizing-col { cursor: col-resize; }
+body.resizing-row { cursor: row-resize; }
+body.resizing-col *:not(.resizer),
+body.resizing-row *:not(.resizer) {
+  pointer-events: none;
+}
+
+/* ---------- PANEL MOVE (DRAG & DROP) ---------- */
+
+[data-panel] > .panel-header {
+  cursor: grab;
+}
+
+body.moving-panel,
+body.moving-panel * {
+  cursor: grabbing !important;
+}
+
+/* sürüklenen panel soluklaşır */
+.panel.drag-source {
+  opacity: 0.4;
+}
+
+/* bırakılacak hedef panel: kesikli pikselli çerçeve */
+.panel.drop-target {
+  outline: 4px dashed var(--accent2);
+  outline-offset: -8px;
+}
+
+/* mouse'u takip eden küçük etiket */
+.drag-ghost {
+  position: fixed;
+  z-index: 100;
+  padding: 6px 10px;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 9px;
+  color: #000000;
+  background: var(--accent2);
+  border: 3px solid #000000;
+  box-shadow: 3px 3px 0 #000000;
+  pointer-events: none;
+}
+
+/* ---------- STATUS BAR ---------- */
+
+.statusbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 4px;
+  font-size: 16px;
+  opacity: 0.7;
+}
+
+/* ---------- SCROLLBAR ---------- */
+
+::-webkit-scrollbar {
+  width: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(0, 0, 0, 0.3);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--accent);
+  border: 2px solid #000000;
+}

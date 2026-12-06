@@ -1,0 +1,72 @@
+# Pixel Edit — Proje Notları
+
+## Kullanıcı hakkında
+- Adı Yaman, Yazılım Mühendisliği 3. sınıf öğrencisi.
+- Benimle Türkçe, samimi, sokak ağzıyla konuş. Bana "twin" diye hitap et.
+- Yeni kavramları çok basit, adım adım anlat. Aynı anda çok şey atma.
+- CSS kavramlarını anlatırken CSS kodunu da göster.
+- Kodu sen yaz ve dosyalara sen uygula, ama ne yaptığını kısaca açıkla ki ben de öğreneyim.
+
+## Proje
+Pixel Edit: Electron ile yapılan, yapay zeka destekli, pikselize/retro temalı masaüstü edit uygulaması (macOS).
+Uygulamanın arayüzündeki tüm yazılar İNGİLİZCE olacak.
+
+### Uzun vadeli hedefler (sırayla)
+1. Videoya pikselize yazı ekleme
+2. Yazıya efektler ekleme
+3. Videodaki konuşmadan yapay zekayla otomatik altyazı (Whisper)
+4. Yazdığım metni insancıl bir yapay zeka sesiyle okutma (TTS)
+5. Sese pikselize / 8-bit (bitcrusher) efekt
+6. İleride fotoğraf ve ses editi de eklenecek
+
+### Fikir listesi (eklenecek güzel şeyler)
+- Yazı animasyonları: daktilo (harf harf yazılma), yanıp sönme, titreme, gökkuşağı renk, kayarak giriş, zıplama.
+- RPG tarzı diyalog kutusu: pikselli çerçeveli kutu + daktilo efektiyle yazı (altyazılar için de stil olabilir).
+- Videonun kendisini pikselize etme filtresi (yazıdaki teknikle) + renk paletini azaltma (ör. 4 renkli GAMEBOY paleti), dithering.
+- CRT / scanline efekti, hafif renk kayması (chromatic aberration), VHS bozulması.
+- Pikselli sticker/ikon kütüphanesi (kalp, yıldız, ok, coin) videoya eklenebilsin.
+- 8-bit ses efekti kütüphanesi (coin, jump, power-up gibi kısa chiptune sesler).
+- GIF olarak export (retro işlere çok uyar).
+- Proje kaydet/aç (.pxe JSON dosyası), Undo/Redo (Cmd+Z / Cmd+Shift+Z).
+- Klipleri playhead'e / birbirine yapıştırma (snap), timeline zoom.
+Video/ses işleme için FFmpeg kullanılması planlanıyor.
+
+## Şu ana kadar yapılanlar
+- Electron kuruldu (`npm start` ile açılıyor). Dosyalar: main.js, index.html, style.css, script.js, package.json.
+- Arayüz: CSS Grid ile klasik edit programı düzeni:
+  üst bar (logo, FILE/EDIT/VIEW/HELP menüsü, EXPORT), solda MEDIA paneli (+ IMPORT, video listesi),
+  ortada PREVIEW (kendi oynatma butonları, timecode), sağda THEME paneli, altta TIMELINE
+  (cetvel, T1 TEXT / V1 VIDEO / A1 AUDIO kanalları, kayan playhead, tıklayınca atlama), en altta durum çubuğu.
+- Pikselize tema: fontlar "Press Start 2P" (başlık/buton) ve "VT323" (normal yazı), kalın siyah kenarlık, bulanık olmayan sert gölgeler.
+- Renkler CSS değişkenlerinde (--bg, --panel, --accent, --accent2, --text). THEME panelinde NEON/GAMEBOY/MONO hazır temaları + özel renk seçiciler var, localStorage'a kaydediliyor.
+- Space tuşuyla oynat/durdur.
+- Panel boyutlandırma: MEDIA sağ kenarı, THEME sol kenarı, TIMELINE üst kenarı sürüklenebilir (`.resizer` tutamaçları, `initResize`).
+  Boyutlar --left-w / --right-w / --bottom-h'de, localStorage `pixelEditLayout`'a kaydediliyor, çift tıklayınca varsayılana dönüyor. PREVIEW için min. alan korunuyor.
+  Tutamaçlar panellere değil grid slotlarına (left/right/timeline) bağlı.
+- Panel yer değiştirme (`initPanels`): MEDIA / PREVIEW / THEME başlığından tutup başka panelin üstüne bırakınca slotları takas ediliyor.
+  Grid alanları "left center right" slotları; sıra localStorage `pixelEditPanels`'a kaydediliyor, başlığa çift tıklayınca varsayılana dönüyor. TIMELINE sabit.
+- Sağ panel artık INSPECTOR: TEXT ve THEME sekmeleri.
+- Pikselize yazı (`initText`): + ADD TEXT / timeline'daki + TEXT ile yazı ekleniyor (video yüklü olmalı).
+  Stil hedefi: sans-serif (pixel font DEĞİL), "görüntü kalitesi düşürülmüş" yazı; kenarlarda yumuşak/yarı saydam kare pikseller.
+  Fontlar: Roboto Condensed (varsayılan), Oswald, Helvetica, Inter, Arial; weight Light/Regular/Bold.
+  PIXELATE slider'ı 0–100: 0 = temiz, arttıkça daha pikselli. Üstel eşleme, yazı boyutuna oranlı (`getPixelSize`, `MIN_FONT_PX`).
+  "Hard edges" kutusu: yarı saydam pikselleri 0/255'e sabitleyen eski keskin stil (varsayılan kapalı).
+  Teknik: yazı küçük canvas'a anti-aliasing'li çizilir, imageSmoothing kapalı büyütülür (`#overlay`, iç çözünürlük = video çözünürlüğü). Sprite önbellekli (`clip.sprite`).
+  Önizlemede sürükleyerek taşıma; T1 TEXT kanalında kaydırma/kısaltma; çakışan klipler şeritlere (lane) ayrılır, kanal yüksekliği büyür; Delete/Backspace ile silme.
+  Önizlemede seçili yazının 4 köşesinde tutamaç var: köşeden çekince merkez sabit kalarak boyut değişiyor (`hitTestOverlay`, `getFrame`).
+- Timeline düzenleme: oynatıcı artık timeline'ın kendi saatiyle çalışıyor (`timeline` objesi, `tick`, `syncMedia`).
+  Video ve ses ayrı klipler (`mediaClips`: {type, start, end, in}); ses ayrı `<audio id="audioPlayer">`'dan çalıyor, video muted.
+  Klipler (yazı/video/ses) gövdesinden kaydırılır, kenarından kısaltılır/uzatılır; video/ses klipleri komşusunun üstüne binemez, kaynağın dışına uzayamaz.
+  CUT aracı (C) ile klibe tıklayınca o noktadan bölünür; S = playhead'den böl (seçili klip ya da altındaki tümü); V = SELECT; Delete/Backspace = seçili klibi sil.
+  Video klibi olmayan yerde önizleme siyah. Boş timeline alanına bas-sürükle = scrub. Infinity süreli webm'ler otomatik düzeltiliyor.
+  Timeline uzunluğu = yüklenen videonun süresi (şimdilik tek video kaynağı).
+  Yazılar şimdilik sadece hafızada (kaydedilmiyor), export henüz yok.
+
+## Sıradaki işler
+1. Uzun vadeli hedef #2: yazıya efektler (fikir listesindeki animasyonlar).
+   (İleride: birden fazla videoyu timeline'a dizme, undo/redo, snap.)
+2. Export (FFmpeg ile overlay'i videoya gömme).
+
+## Kod stili
+- JS: arrow function'lar, `document.querySelector`, `forEach`, işleri `initTheme`, `initMedia` gibi ayrı init fonksiyonlarına bölüp en sonda tek `init()` çağırmak.
+- Arayüz profesyonel ve pikselize olmalı.

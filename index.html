@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Pixel Edit</title>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&family=Roboto+Condensed:wght@300;400;700&family=Oswald:wght@300;400;700&family=Inter:wght@300;400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="logo">
+      <div class="logo-icon"></div>
+      <span>PIXEL EDIT</span>
+    </div>
+    <nav class="menu">
+      <button class="menu-btn">FILE</button>
+      <button class="menu-btn">EDIT</button>
+      <button class="menu-btn">VIEW</button>
+      <button class="menu-btn">HELP</button>
+    </nav>
+    <div class="project-name">untitled_project</div>
+    <button class="btn btn-primary">EXPORT</button>
+  </header>
+
+  <aside class="panel media-panel" data-panel="media">
+    <div class="panel-header">
+      <h2>MEDIA</h2>
+      <label for="videoInput" class="btn btn-small">+ IMPORT</label>
+      <input type="file" id="videoInput" accept="video/*" hidden>
+    </div>
+    <div class="panel-body" id="mediaList">
+      <p class="empty">No media yet.<br>Click + IMPORT to add a video.</p>
+    </div>
+  </aside>
+
+  <main class="panel preview-panel" data-panel="preview">
+    <div class="panel-header">
+      <h2>PREVIEW</h2>
+      <span class="tag" id="videoInfo">NO VIDEO</span>
+    </div>
+    <div class="stage" id="stage">
+      <video id="videoPlayer" muted></video>
+      <!-- Ses ayrı bir elemandan çalıyor, böylece ses klipleri videodan bağımsız kesilebiliyor -->
+      <audio id="audioPlayer"></audio>
+      <!-- Yazılar bu canvas'a çiziliyor, videonun tam üstüne oturuyor -->
+      <canvas id="overlay" hidden></canvas>
+    </div>
+    <div class="transport">
+      <button class="btn btn-small" id="backBtn">&lt;&lt; 5S</button>
+      <button class="btn btn-primary btn-play" id="playBtn">PLAY</button>
+      <button class="btn btn-small" id="forwardBtn">5S &gt;&gt;</button>
+      <span class="timecode" id="timecode">00:00 / 00:00</span>
+    </div>
+  </main>
+
+  <aside class="panel props-panel" data-panel="props">
+    <div class="panel-header">
+      <h2>INSPECTOR</h2>
+      <div class="tabs">
+        <button class="btn btn-small tab active" data-tab="text">TEXT</button>
+        <button class="btn btn-small tab" data-tab="theme">THEME</button>
+      </div>
+    </div>
+
+    <!-- TEXT TAB -->
+    <div class="panel-body tab-content" data-tab="text">
+      <button class="btn btn-primary btn-full btn-add-text" id="addTextBtn">+ ADD TEXT</button>
+
+      <p class="empty" id="textEmpty">No text selected.<br>Import a video, then add text.</p>
+
+      <div id="textProps" hidden>
+        <p class="section-title">CONTENT</p>
+        <textarea class="text-input" data-prop="text" rows="2" spellcheck="false"></textarea>
+
+        <p class="section-title">STYLE</p>
+        <div class="prop-row">
+          <span>Font</span>
+          <select class="select-input" data-prop="font">
+            <option value="Roboto Condensed">ROBOTO CONDENSED</option>
+            <option value="Oswald">OSWALD</option>
+            <option value="Helvetica Neue">HELVETICA</option>
+            <option value="Inter">INTER</option>
+            <option value="Arial">ARIAL</option>
+          </select>
+        </div>
+        <div class="prop-row">
+          <span>Weight</span>
+          <select class="select-input" data-prop="weight">
+            <option value="300">LIGHT</option>
+            <option value="400">REGULAR</option>
+            <option value="700">BOLD</option>
+          </select>
+        </div>
+        <div class="prop-row">
+          <span>Size</span>
+          <span class="prop-value" data-label="size"></span>
+        </div>
+        <input type="range" class="range-input" data-prop="size" min="8" max="600" step="1">
+        <div class="prop-row">
+          <span>Pixelate</span>
+          <span class="prop-value" data-label="pixelate"></span>
+        </div>
+        <input type="range" class="range-input" data-prop="pixelate" min="0" max="100" step="1">
+        <label class="check-row">
+          <input type="checkbox" data-prop="sharp">
+          <span>Hard edges (no soft pixels)</span>
+        </label>
+        <div class="prop-row">
+          <span>Color</span>
+          <input type="color" class="color-input" data-prop="color">
+        </div>
+        <div class="prop-row">
+          <span>Outline</span>
+          <input type="color" class="color-input" data-prop="outline">
+        </div>
+        <div class="prop-row">
+          <span>Outline width</span>
+          <span class="prop-value" data-label="outlineW"></span>
+        </div>
+        <input type="range" class="range-input" data-prop="outlineW" min="0" max="6" step="1">
+
+        <p class="section-title">TIMING</p>
+        <div class="prop-row">
+          <span>Start (s)</span>
+          <input type="number" class="num-input" data-prop="start" min="0" step="0.1">
+        </div>
+        <div class="prop-row">
+          <span>End (s)</span>
+          <input type="number" class="num-input" data-prop="end" min="0" step="0.1">
+        </div>
+
+        <p class="section-title">POSITION</p>
+        <p class="hint">Drag the text on the preview to move it.</p>
+        <button class="btn btn-full" id="centerTextBtn">CENTER</button>
+        <button class="btn btn-full btn-danger" id="deleteTextBtn">DELETE TEXT</button>
+      </div>
+    </div>
+
+    <!-- THEME TAB -->
+    <div class="panel-body tab-content" data-tab="theme" hidden>
+      <p class="section-title">PRESETS</p>
+      <div class="presets">
+        <button class="btn preset" data-preset="neon">NEON</button>
+        <button class="btn preset" data-preset="gameboy">GAMEBOY</button>
+        <button class="btn preset" data-preset="mono">MONO</button>
+      </div>
+
+      <p class="section-title">CUSTOM</p>
+      <div class="color-row">
+        <span>Background</span>
+        <input type="color" class="color-input" data-var="--bg">
+      </div>
+      <div class="color-row">
+        <span>Panels</span>
+        <input type="color" class="color-input" data-var="--panel">
+      </div>
+      <div class="color-row">
+        <span>Accent</span>
+        <input type="color" class="color-input" data-var="--accent">
+      </div>
+      <div class="color-row">
+        <span>Highlight</span>
+        <input type="color" class="color-input" data-var="--accent2">
+      </div>
+      <div class="color-row">
+        <span>Text</span>
+        <input type="color" class="color-input" data-var="--text">
+      </div>
+
+      <button class="btn btn-full" id="resetTheme">RESET THEME</button>
+    </div>
+  </aside>
+
+  <section class="panel timeline">
+    <div class="panel-header">
+      <h2>TIMELINE</h2>
+      <div class="tools">
+        <button class="btn btn-small tool active" data-tool="select" title="Select tool (V)">SELECT</button>
+        <button class="btn btn-small tool" data-tool="cut" title="Cut tool (C) - click a clip to split it. S splits at playhead.">CUT</button>
+        <button class="btn btn-small" id="timelineAddText">+ TEXT</button>
+      </div>
+    </div>
+    <div class="timeline-body">
+      <div class="track-labels">
+        <div class="ruler-spacer"></div>
+        <div class="track-label">T1 TEXT</div>
+        <div class="track-label">V1 VIDEO</div>
+        <div class="track-label">A1 AUDIO</div>
+      </div>
+      <div class="track-area" id="trackArea">
+        <div class="ruler" id="ruler"></div>
+        <div class="track" id="textTrack"></div>
+        <div class="track" id="videoTrack"></div>
+        <div class="track" id="audioTrack"></div>
+        <div class="playhead" id="playhead"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Boyutlandırma tutamaçları panellere değil "slot"lara bağlı,
+       böylece paneller yer değiştirince tutamaçlar yerinde kalıyor -->
+  <div class="resizer resizer-right" data-var="--left-w" title="Drag to resize, double-click to reset"></div>
+  <div class="resizer resizer-left" data-var="--right-w" title="Drag to resize, double-click to reset"></div>
+  <div class="resizer resizer-top" data-var="--bottom-h" title="Drag to resize, double-click to reset"></div>
+
+  <footer class="statusbar">
+    <span id="status">READY</span>
+    <span>PIXEL EDIT v0.1</span>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>

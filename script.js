@@ -1,0 +1,1286 @@
+const themePresets = {
+  neon: {
+    '--bg': '#1a1625',
+    '--panel': '#2a2140',
+    '--accent': '#ff5fa2',
+    '--accent2': '#3ee6e6',
+    '--text': '#ffffff'
+  },
+  gameboy: {
+    '--bg': '#0f380f',
+    '--panel': '#306230',
+    '--accent': '#8bac0f',
+    '--accent2': '#9bbc0f',
+    '--text': '#e0f8d0'
+  },
+  mono: {
+    '--bg': '#111111',
+    '--panel': '#222222',
+    '--accent': '#ffffff',
+    '--accent2': '#ffcc00',
+    '--text': '#eeeeee'
+  }
+};
+
+/* ---------- HELPERS ---------- */
+
+const formatTime = (seconds) => {
+  const min = Math.floor(seconds / 60);
+  const sec = Math.floor(seconds % 60);
+  return String(min).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
+};
+
+const setStatus = (text) => {
+  document.querySelector('#status').textContent = text;
+};
+
+// Kullanıcı bir kutuya yazı yazıyorsa klavye kısayollarını çalıştırma
+const isTyping = (el) =>
+  el.matches('textarea, select, input[type="text"], input[type="number"]');
+
+const hexToRgb = (hex) => {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+};
+
+/* ---------- THEME ---------- */
+
+const loadTheme = () => {
+  const saved = localStorage.getItem('pixelEditTheme');
+  if (saved) {
+    return JSON.parse(saved);
+  }
+  return { ...themePresets.neon };
+};
+
+const saveTheme = (theme) => {
+  localStorage.setItem('pixelEditTheme', JSON.stringify(theme));
+};
+
+const applyTheme = (theme) => {
+  const colorInputs = document.querySelectorAll('.color-input[data-var]');
+
+  colorInputs.forEach((input) => {
+    const color = theme[input.dataset.var];
+    document.documentElement.style.setProperty(input.dataset.var, color);
+    input.value = color;
+  });
+};
+
+const initTheme = () => {
+  let theme = loadTheme();
+  applyTheme(theme);
+
+  const colorInputs = document.querySelectorAll('.color-input[data-var]');
+  colorInputs.forEach((input) => {
+    input.addEventListener('input', () => {
+      theme[input.dataset.var] = input.value;
+      document.documentElement.style.setProperty(input.dataset.var, input.value);
+      saveTheme(theme);
+    });
+  });
+
+  const presetButtons = document.querySelectorAll('.preset');
+  presetButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+      theme = { ...themePresets[button.dataset.preset] };
+      applyTheme(theme);
+      saveTheme(theme);
+      setStatus('THEME: ' + button.textContent);
+    });
+  });
+
+  document.querySelector('#resetTheme').addEventListener('click', () => {
+    localStorage.removeItem('pixelEditTheme');
+    theme = { ...themePresets.neon };
+    applyTheme(theme);
+    setStatus('THEME RESET');
+  });
+};
+
+/* ---------- STATE ---------- */
+
+// Timeline'ın KENDİ saati var. Video ve ses elemanları bu saate göre ayarlanıyor.
+// Böylece kesilmiş/boşluklu bir timeline'ı da oynatabiliyoruz.
+const timeline = {
+  duration: 0,      // timeline uzunluğu (= yüklenen videonun süresi)
+  time: 0,          // playhead'in olduğu an (saniye)
+  playing: false,
+  lastTick: 0,
+  tool: 'select',   // 'select' ya da 'cut'
+  src: ''           // hangi video için kuruldu
+};
+
+// Video ve ses klipleri: start/end timeline'daki yeri, "in" kaynağın (videonun) kaçıncı saniyesinden başladığı.
+// Örn. {start: 2, end: 5, in: 10} -> timeline'ın 2-5. saniyesinde videonun 10-13. saniyesi oynar.
+let mediaClips = [];
+// Yazı klipleri (aşağıda TEXT bölümünde)
+let textClips = [];
+let selectedId = null;
+let nextId = 1;
+
+const MIN_CLIP_LEN = 0.2;
+
+const getVideo = () => document.querySelector('#videoPlayer');
+const getAudio = () => document.querySelector('#audioPlayer');
+
+const findClip = (id) =>
+  textClips.find((clip) => clip.id === id) || mediaClips.find((clip) => clip.id === id) || null;
+
+// Seçili klip yazıysa onu döndürür (inspector için)
+const getSelected = () => textClips.find((clip) => clip.id === selectedId) || null;
+
+/* ---------- MEDIA ---------- */
+
+const loadVideo = (url, name, item) => {
+  pause();
+  const video = getVideo();
+  video.src = url;
+  video.dataset.name = name;
+  video.muted = true;
+  getAudio().src = url;
+
+  document.querySelectorAll('.media-item').forEach((el) => {
+    el.classList.remove('active');
+  });
+  item.classList.add('active');
+
+  setStatus('LOADED: ' + name);
+};
+
+const addMediaItem = (file) => {
+  const mediaList = document.querySelector('#mediaList');
+  const empty = mediaList.querySelector('.empty');
+  if (empty) {
+    empty.remove();
+  }
+
+  const url = URL.createObjectURL(file);
+  const item = document.createElement('div');
+  item.classList.add('media-item');
+  item.innerHTML = `
+    <div class="media-thumb"></div>
+    <div class="media-text">
+      <div class="media-name">${file.name}</div>
+      <div class="media-meta">VIDEO</div>
+    </div>
+  `;
+
+  item.addEventListener('click', () => {
+    loadVideo(url, file.name, item);
+  });
+
+  mediaList.appendChild(item);
+  loadVideo(url, file.name, item);
+};
+
+const initMedia = () => {
+  const videoInput = document.querySelector('#videoInput');
+
+  videoInput.addEventListener('change', () => {
+    const file = videoInput.files[0];
+    if (file) {
+      addMediaItem(file);
+    }
+    videoInput.value = '';
+  });
+};
+
+/* ---------- PLAYER (timeline saati) ---------- */
+
+// t anında o kanalda hangi klip var?
+const clipAt = (type, t) =>
+  mediaClips.find((clip) => clip.type === type && t >= clip.start && t < clip.end) || null;
+
+// Bir video/ses elemanını timeline saatine uydur
+const syncElement = (el, clip, force) => {
+  if (!clip) {
+    if (!el.paused) el.pause();
+    return;
+  }
+  const sourceTime = clip.in + (timeline.time - clip.start);
+  // küçük kaymaları görmezden gel, yoksa sürekli takılır
+  if (force || Math.abs(el.currentTime - sourceTime) > 0.25) {
+    el.currentTime = sourceTime;
+  }
+  if (timeline.playing && el.paused) el.play().catch(() => {});
+  if (!timeline.playing && !el.paused) el.pause();
+};
+
+const syncMedia = (force = false) => {
+  const videoClip = clipAt('video', timeline.time);
+  // video klibi olmayan yerde ekran siyah kalsın
+  getVideo().style.visibility = videoClip ? 'visible' : 'hidden';
+  syncElement(getVideo(), videoClip, force);
+  syncElement(getAudio(), clipAt('audio', timeline.time), force);
+};
+
+const setTime = (t) => {
+  timeline.time = clamp(t, 0, timeline.duration);
+  syncMedia(true);
+};
+
+const play = () => {
+  if (!timeline.duration) {
+    return;
+  }
+  if (timeline.time >= timeline.duration - 0.01) {
+    timeline.time = 0;
+  }
+  timeline.playing = true;
+  timeline.lastTick = performance.now();
+  syncMedia(true);
+  document.querySelector('#playBtn').textContent = 'PAUSE';
+};
+
+const pause = () => {
+  timeline.playing = false;
+  syncMedia();
+  document.querySelector('#playBtn').textContent = 'PLAY';
+};
+
+const togglePlay = () => (timeline.playing ? pause() : play());
+
+const updateTimecode = () => {
+  document.querySelector('#timecode').textContent =
+    formatTime(timeline.time) + ' / ' + formatTime(timeline.duration);
+};
+
+const updatePlayhead = () => {
+  if (timeline.duration) {
+    document.querySelector('#playhead').style.left = (timeline.time / timeline.duration) * 100 + '%';
+  }
+};
+
+// Her karede çalışan döngü: saati ilerlet, playhead ve timecode'u güncelle
+const tick = (now) => {
+  if (timeline.playing) {
+    const video = getVideo();
+    const audio = getAudio();
+    const videoClip = clipAt('video', timeline.time);
+    const audioClip = clipAt('audio', timeline.time);
+    const isRunning = (el) => !el.paused && !el.seeking && el.readyState >= 3;
+
+    // Video oynuyorsa saati videodan oku (en akıcısı), yoksa sesten, o da yoksa gerçek zamandan say
+    if (videoClip && isRunning(video)) {
+      timeline.time = videoClip.start + (video.currentTime - videoClip.in);
+    } else if (audioClip && isRunning(audio)) {
+      timeline.time = audioClip.start + (audio.currentTime - audioClip.in);
+    } else {
+      timeline.time += (now - timeline.lastTick) / 1000;
+    }
+
+    if (timeline.time >= timeline.duration) {
+      timeline.time = timeline.duration;
+      pause();
+    } else {
+      syncMedia();
+    }
+  }
+  timeline.lastTick = now;
+  updatePlayhead();
+  updateTimecode();
+  requestAnimationFrame(tick);
+};
+
+// Yeni video yüklenince timeline'ı kur: tam boy bir video + bir ses klibi
+const setupTimeline = () => {
+  const video = getVideo();
+  timeline.src = video.currentSrc;
+  timeline.duration = video.duration;
+  timeline.time = 0;
+
+  mediaClips = [
+    { id: nextId++, type: 'video', start: 0, end: video.duration, in: 0 },
+    { id: nextId++, type: 'audio', start: 0, end: video.duration, in: 0 }
+  ];
+  // eski yazılar yeni videonun dışına taşmasın
+  textClips = textClips.filter((clip) => clip.start < video.duration - MIN_CLIP_LEN);
+  textClips.forEach((clip) => {
+    clip.end = Math.min(clip.end, video.duration);
+  });
+  selectedId = null;
+
+  buildRuler(video.duration);
+  buildTracks();
+  fillInspector();
+  syncMedia(true);
+};
+
+const initPlayer = () => {
+  const video = getVideo();
+
+  document.querySelector('#playBtn').addEventListener('click', togglePlay);
+  document.querySelector('#backBtn').addEventListener('click', () => setTime(timeline.time - 5));
+  document.querySelector('#forwardBtn').addEventListener('click', () => setTime(timeline.time + 5));
+
+  const onDuration = () => {
+    if (video.currentSrc === timeline.src) {
+      return;
+    }
+    // Bazı webm dosyalarında süre bilgisi yok (Infinity). Sona atlayınca tarayıcı süreyi hesaplıyor.
+    if (!Number.isFinite(video.duration)) {
+      video.currentTime = 1e9;
+      return;
+    }
+    setupTimeline();
+  };
+
+  video.addEventListener('loadedmetadata', () => {
+    document.querySelector('#videoInfo').textContent = video.videoWidth + 'x' + video.videoHeight;
+    onDuration();
+  });
+  video.addEventListener('durationchange', onDuration);
+
+  document.addEventListener('keydown', (e) => {
+    if (isTyping(e.target)) {
+      return;
+    }
+    if (e.code === 'Space') {
+      e.preventDefault();
+      document.activeElement.blur();
+      togglePlay();
+    }
+  });
+
+  requestAnimationFrame(tick);
+};
+
+/* ---------- TIMELINE ---------- */
+
+const buildRuler = (duration) => {
+  const ruler = document.querySelector('#ruler');
+  ruler.innerHTML = '';
+
+  for (let i = 0; i < 10; i++) {
+    const label = document.createElement('span');
+    label.classList.add('ruler-label');
+    label.style.left = i * 10 + '%';
+    label.textContent = formatTime((duration / 10) * i);
+    ruler.appendChild(label);
+  }
+};
+
+// Bir klibin timeline'daki kutusunu oluştur (yazı, video, ses için ortak)
+const makeClipEl = (clip, label, extraClass) => {
+  const el = document.createElement('div');
+  el.classList.add('clip');
+  if (extraClass) el.classList.add(extraClass);
+  el.classList.toggle('selected', clip.id === selectedId);
+  el.style.left = (clip.start / timeline.duration) * 100 + '%';
+  el.style.width = ((clip.end - clip.start) / timeline.duration) * 100 + '%';
+  el.textContent = label || ' ';
+  el.innerHTML += '<div class="clip-handle clip-handle-left"></div><div class="clip-handle clip-handle-right"></div>';
+
+  // klibe tıklamak timeline'da "zıplama" yapmasın
+  el.addEventListener('click', (e) => e.stopPropagation());
+  el.addEventListener('mousedown', (e) => onClipMouseDown(e, clip));
+  return el;
+};
+
+const buildMediaTrack = (type) => {
+  const track = document.querySelector(type === 'video' ? '#videoTrack' : '#audioTrack');
+  track.innerHTML = '';
+  mediaClips
+    .filter((clip) => clip.type === type)
+    .forEach((clip) => {
+      const label = type === 'video' ? getVideo().dataset.name : 'AUDIO';
+      track.appendChild(makeClipEl(clip, label, type === 'audio' ? 'clip-audio' : null));
+    });
+};
+
+const buildTextTrack = () => {
+  const track = document.querySelector('#textTrack');
+  track.innerHTML = '';
+
+  // Aynı anda görünen klipler üst üste binmesin diye her klibe bir "şerit" ver:
+  // klip, kendinden önce biten ilk şeride yerleşir, yoksa yeni şerit açılır.
+  const laneEnds = [];
+  const lanes = new Map();
+  [...textClips].sort((a, b) => a.start - b.start).forEach((clip) => {
+    let lane = laneEnds.findIndex((end) => end <= clip.start);
+    if (lane === -1) {
+      lane = laneEnds.length;
+    }
+    laneEnds[lane] = clip.end;
+    lanes.set(clip.id, lane);
+  });
+  const laneH = 100 / Math.max(1, laneEnds.length);
+
+  // şerit başına 24px; T1 kanalı ve soldaki etiketi birlikte büyüsün
+  const trackH = Math.max(48, laneEnds.length * 24) + 'px';
+  track.style.height = trackH;
+  document.querySelector('.track-label').style.height = trackH;
+
+  textClips.forEach((clip) => {
+    const el = makeClipEl(clip, clip.text.split('\n')[0], 'clip-text');
+    el.style.top = `calc(${lanes.get(clip.id) * laneH}% + 3px)`;
+    el.style.height = `calc(${laneH}% - 6px)`;
+    track.appendChild(el);
+  });
+};
+
+const buildTracks = () => {
+  if (!timeline.duration) {
+    return;
+  }
+  buildTextTrack();
+  buildMediaTrack('video');
+  buildMediaTrack('audio');
+};
+
+const selectClip = (id) => {
+  selectedId = id;
+  if (getSelected()) {
+    showTab('text');
+  }
+  fillInspector();
+  buildTracks();
+};
+
+// Klibi t anından ikiye böl (makas)
+const splitClip = (clip, t) => {
+  if (t <= clip.start + MIN_CLIP_LEN || t >= clip.end - MIN_CLIP_LEN) {
+    return false;
+  }
+  const right = { ...clip, id: nextId++, start: t };
+  if (clip.type === 'text') {
+    right.sprite = null;
+    textClips.push(right);
+  } else {
+    // sağ parça, kaynağın da ileri bir noktasından başlar
+    right.in = clip.in + (t - clip.start);
+    mediaClips.push(right);
+  }
+  clip.end = t;
+  return true;
+};
+
+// S tuşu: seçili klibi playhead'den böl; seçili yoksa playhead'in altındaki tüm klipleri böl
+const splitAtPlayhead = () => {
+  const t = timeline.time;
+  const selected = findClip(selectedId);
+  const targets = selected ? [selected] : [...textClips, ...mediaClips].filter((c) => t > c.start && t < c.end);
+  const count = targets.filter((clip) => splitClip(clip, t)).length;
+  setStatus(count ? `CUT ${count} CLIP(S)` : 'NOTHING TO CUT HERE');
+  buildTracks();
+  syncMedia(true);
+};
+
+const deleteSelected = () => {
+  const clip = findClip(selectedId);
+  if (!clip) {
+    return;
+  }
+  textClips = textClips.filter((c) => c !== clip);
+  mediaClips = mediaClips.filter((c) => c !== clip);
+  selectedId = null;
+  fillInspector();
+  buildTracks();
+  syncMedia(true);
+  setStatus(clip.type === 'text' ? 'TEXT DELETED' : clip.type.toUpperCase() + ' CLIP DELETED');
+};
+
+// Klip üzerinde mouse: CUT aracıyla böl, SELECT aracıyla kaydır / kenarından kısalt-uzat
+const onClipMouseDown = (e, clip) => {
+  e.preventDefault();
+  e.stopPropagation();
+
+  const track = e.currentTarget.parentElement;
+  const trackRect = track.getBoundingClientRect();
+  const duration = timeline.duration;
+
+  if (timeline.tool === 'cut') {
+    const t = ((e.clientX - trackRect.left) / trackRect.width) * duration;
+    setStatus(splitClip(clip, t) ? 'CUT' : 'TOO CLOSE TO CLIP EDGE');
+    buildTracks();
+    syncMedia(true);
+    return;
+  }
+
+  selectClip(clip.id);
+
+  let mode = 'move';
+  if (e.target.classList.contains('clip-handle-left')) mode = 'left';
+  if (e.target.classList.contains('clip-handle-right')) mode = 'right';
+
+  const isMedia = clip.type !== 'text';
+  const sourceDuration = getVideo().duration;
+
+  // Video/ses kanalında klipler üst üste binemez: komşuların sınırlarını bul
+  let minStart = 0;
+  let maxEnd = duration;
+  if (isMedia) {
+    mediaClips
+      .filter((c) => c.type === clip.type && c !== clip)
+      .forEach((c) => {
+        if (c.end <= clip.start + 1e-6) minStart = Math.max(minStart, c.end);
+        if (c.start >= clip.end - 1e-6) maxEnd = Math.min(maxEnd, c.start);
+      });
+  }
+
+  const startX = e.clientX;
+  const orig = { start: clip.start, end: clip.end, in: clip.in };
+  const len = orig.end - orig.start;
+
+  const onMove = (moveEvent) => {
+    const dt = ((moveEvent.clientX - startX) / trackRect.width) * duration;
+
+    if (mode === 'move') {
+      clip.start = clamp(orig.start + dt, minStart, maxEnd - len);
+      clip.end = clip.start + len;
+    } else if (mode === 'left') {
+      let start = clamp(orig.start + dt, minStart, orig.end - MIN_CLIP_LEN);
+      if (isMedia) {
+        // kaynağın başından öncesi yok
+        start = Math.max(start, orig.start - orig.in);
+        clip.in = orig.in + (start - orig.start);
+      }
+      clip.start = start;
+    } else {
+      let end = clamp(orig.end + dt, orig.start + MIN_CLIP_LEN, maxEnd);
+      if (isMedia) {
+        // kaynağın sonundan sonrası yok
+        end = Math.min(end, orig.start + (sourceDuration - orig.in));
+      }
+      clip.end = end;
+    }
+    buildTracks();
+    fillInspector();
+    syncMedia(!timeline.playing);
+  };
+
+  const onUp = () => {
+    document.removeEventListener('mousemove', onMove);
+    document.removeEventListener('mouseup', onUp);
+  };
+
+  document.addEventListener('mousemove', onMove);
+  document.addEventListener('mouseup', onUp);
+};
+
+const setTool = (tool) => {
+  timeline.tool = tool;
+  document.querySelectorAll('.tool').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.tool === tool);
+  });
+  document.body.classList.toggle('tool-cut', tool === 'cut');
+  setStatus('TOOL: ' + tool.toUpperCase());
+};
+
+const initTimeline = () => {
+  const trackArea = document.querySelector('#trackArea');
+
+  // Boş yere bas-sürükle: playhead'i gezdir (scrub)
+  trackArea.addEventListener('mousedown', (e) => {
+    if (!timeline.duration) {
+      return;
+    }
+    const seek = (clientX) => {
+      const rect = trackArea.getBoundingClientRect();
+      setTime(((clientX - rect.left) / rect.width) * timeline.duration);
+    };
+    seek(e.clientX);
+    selectClip(null);
+
+    const onMove = (moveEvent) => seek(moveEvent.clientX);
+    const onUp = () => {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  });
+
+  document.querySelectorAll('.tool').forEach((btn) => {
+    btn.addEventListener('click', () => setTool(btn.dataset.tool));
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (isTyping(e.target) || e.metaKey || e.ctrlKey) {
+      return;
+    }
+    if (e.key === 'Delete' || e.key === 'Backspace') deleteSelected();
+    if (e.key === 'v' || e.key === 'V') setTool('select');
+    if (e.key === 'c' || e.key === 'C') setTool('cut');
+    if (e.key === 's' || e.key === 'S') splitAtPlayhead();
+  });
+};
+
+/* ---------- TEXT ---------- */
+
+// Yazı klipleri: x/y yazının merkezi (0-1 arası, videoya oranla).
+// size ve outlineW video pikseli / "büyük piksel" cinsinden.
+
+/*
+  PİKSELİZE YAZININ SIRRI ("kalitesini düşürme"):
+  1) Yazıyı düşük çözünürlükte, yani KÜÇÜK bir canvas'a çiz.
+     Tarayıcı kenarları yumuşatır (anti-aliasing) -> kenarlarda açık tonlu pikseller oluşur.
+  2) Bu küçük resmi yumuşatma KAPALI şekilde büyüterek çiz -> her piksel kocaman bir kare olur.
+  Sonuç: kenarları yarı saydam karelerden oluşan, "düşük kaliteli" bir yazı.
+  "Hard edges" açıksa yarı saydam pikseller ya tam dolu ya tam boş yapılır (eski keskin stil).
+  Çizilen küçük resmi (sprite) önbellekte tutuyoruz, sadece yazı değişince yeniden üretiyoruz.
+*/
+
+// PIXELATE 100'deyken yazı en fazla bu kadar piksel yüksekliğe iner
+const MIN_FONT_PX = 6;
+
+// Pixelate (0-100) -> bir "büyük piksel"in kaç video pikseli olduğu.
+// Üstel (exponential) eşleme: bar'ın her yerinde değişim eşit hissettirsin diye.
+// Yazı boyutuna göre hesaplandığı için büyük ve küçük yazı aynı oranda bozuluyor.
+const getPixelSize = (clip) => {
+  const lowResFont = clip.size * Math.pow(MIN_FONT_PX / clip.size, clip.pixelate / 100);
+  return Math.max(1, Math.round(clip.size / lowResFont));
+};
+
+const renderTextSprite = (clip) => {
+  const pixel = getPixelSize(clip);
+  const fontPx = clip.size / pixel;
+  const font = `${clip.weight} ${fontPx}px "${clip.font}"`;
+  const lines = clip.text.split('\n');
+  const lineH = Math.ceil(fontPx * 1.2);
+  const pad = clip.outlineW + 2;
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  ctx.font = font;
+  const textW = Math.max(...lines.map((line) => ctx.measureText(line).width));
+
+  canvas.width = Math.max(1, Math.ceil(textW) + pad * 2);
+  canvas.height = Math.max(1, lineH * lines.length + pad * 2);
+
+  // canvas boyutu değişince ayarlar sıfırlanır, o yüzden tekrar veriyoruz
+  ctx.font = font;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'miter';
+
+  lines.forEach((line, i) => {
+    const x = canvas.width / 2;
+    const y = pad + lineH * i + lineH / 2;
+    if (clip.outlineW > 0) {
+      ctx.lineWidth = clip.outlineW * 2;
+      ctx.strokeStyle = clip.outline;
+      ctx.strokeText(line, x, y);
+    }
+    ctx.fillStyle = clip.color;
+    ctx.fillText(line, x, y);
+  });
+
+  canvas.pixel = pixel;
+  if (!clip.sharp) {
+    return canvas;
+  }
+
+  // Keskinleştirme: her pikseli ya tam görünür ya tam saydam yap
+  const fill = hexToRgb(clip.color);
+  const outline = hexToRgb(clip.outline);
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const d = image.data;
+
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 128) {
+      d[i + 3] = 0;
+      continue;
+    }
+    const distFill = Math.abs(d[i] - fill[0]) + Math.abs(d[i + 1] - fill[1]) + Math.abs(d[i + 2] - fill[2]);
+    const distOut = Math.abs(d[i] - outline[0]) + Math.abs(d[i + 1] - outline[1]) + Math.abs(d[i + 2] - outline[2]);
+    const color = clip.outlineW > 0 && distOut < distFill ? outline : fill;
+    d[i] = color[0];
+    d[i + 1] = color[1];
+    d[i + 2] = color[2];
+    d[i + 3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+  return canvas;
+};
+
+const getSprite = (clip) => {
+  if (!clip.sprite) {
+    clip.sprite = renderTextSprite(clip);
+  }
+  return clip.sprite;
+};
+
+// Yazının video üzerindeki kutusu (video pikseli cinsinden)
+const getTextBox = (clip, video) => {
+  const sprite = getSprite(clip);
+  const w = sprite.width * sprite.pixel;
+  const h = sprite.height * sprite.pixel;
+  return {
+    x: Math.round(clip.x * video.videoWidth - w / 2),
+    y: Math.round(clip.y * video.videoHeight - h / 2),
+    w,
+    h
+  };
+};
+
+const getActiveClips = () => {
+  const t = timeline.time;
+  return textClips.filter((clip) => t >= clip.start && t < clip.end);
+};
+
+// Canvas'ı videonun ekranda göründüğü alanın tam üstüne yerleştir
+const layoutOverlay = () => {
+  const video = getVideo();
+  const overlay = document.querySelector('#overlay');
+  if (!video.videoWidth || !timeline.duration) {
+    overlay.hidden = true;
+    return false;
+  }
+  overlay.hidden = false;
+
+  // video, kutusunun içine en-boy oranını koruyarak sığıyor (object-fit: contain)
+  const scale = Math.min(video.clientWidth / video.videoWidth, video.clientHeight / video.videoHeight);
+  const w = video.videoWidth * scale;
+  const h = video.videoHeight * scale;
+  overlay.style.width = w + 'px';
+  overlay.style.height = h + 'px';
+  overlay.style.left = video.offsetLeft + (video.clientWidth - w) / 2 + 'px';
+  overlay.style.top = video.offsetTop + (video.clientHeight - h) / 2 + 'px';
+
+  // canvas'ın iç çözünürlüğü = videonun gerçek çözünürlüğü
+  if (overlay.width !== video.videoWidth || overlay.height !== video.videoHeight) {
+    overlay.width = video.videoWidth;
+    overlay.height = video.videoHeight;
+  }
+  return true;
+};
+
+// Ekrandaki 1 CSS pikseli, videoda kaç piksel ediyor
+const getPxRatio = () => {
+  const overlay = document.querySelector('#overlay');
+  return overlay.width / overlay.clientWidth;
+};
+
+const HANDLE_SIZE = 10; // köşe tutamaçları (ekran pikseli)
+
+// Seçili yazının çerçevesi ve 4 köşe tutamacının yeri (video pikseli)
+const getFrame = (clip) => {
+  const box = getTextBox(clip, getVideo());
+  const pad = 4 * getPxRatio();
+  const frame = { x: box.x - pad, y: box.y - pad, w: box.w + pad * 2, h: box.h + pad * 2 };
+  frame.corners = {
+    tl: [frame.x, frame.y],
+    tr: [frame.x + frame.w, frame.y],
+    bl: [frame.x, frame.y + frame.h],
+    br: [frame.x + frame.w, frame.y + frame.h]
+  };
+  return frame;
+};
+
+const drawOverlay = () => {
+  if (layoutOverlay()) {
+    const video = getVideo();
+    const overlay = document.querySelector('#overlay');
+    const ctx = overlay.getContext('2d');
+    ctx.clearRect(0, 0, overlay.width, overlay.height);
+    ctx.imageSmoothingEnabled = false; // büyütürken bulanıklaştırma -> kare pikseller
+
+    getActiveClips().forEach((clip) => {
+      const box = getTextBox(clip, video);
+      ctx.drawImage(getSprite(clip), box.x, box.y, box.w, box.h);
+
+      if (clip.id === selectedId) {
+        // seçili yazının etrafına kesikli çerçeve + köşe tutamaçları (sadece önizlemede)
+        const px = getPxRatio();
+        const accent2 = getComputedStyle(document.documentElement).getPropertyValue('--accent2');
+        const frame = getFrame(clip);
+        ctx.setLineDash([6 * px, 4 * px]);
+        ctx.lineWidth = 2 * px;
+        ctx.strokeStyle = accent2;
+        ctx.strokeRect(frame.x, frame.y, frame.w, frame.h);
+        ctx.setLineDash([]);
+
+        const hs = HANDLE_SIZE * px;
+        Object.values(frame.corners).forEach(([cx, cy]) => {
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(cx - hs / 2 - px, cy - hs / 2 - px, hs + 2 * px, hs + 2 * px);
+          ctx.fillStyle = accent2;
+          ctx.fillRect(cx - hs / 2 + px, cy - hs / 2 + px, hs - 2 * px, hs - 2 * px);
+        });
+      }
+    });
+  }
+  requestAnimationFrame(drawOverlay);
+};
+
+/* --- inspector (sağ panel) --- */
+
+const showTab = (name) => {
+  document.querySelectorAll('.tab').forEach((tab) => {
+    tab.classList.toggle('active', tab.dataset.tab === name);
+  });
+  document.querySelectorAll('.tab-content').forEach((content) => {
+    content.hidden = content.dataset.tab !== name;
+  });
+};
+
+const fillInspector = () => {
+  const clip = getSelected();
+  document.querySelector('#textProps').hidden = !clip;
+  document.querySelector('#textEmpty').hidden = !!clip;
+  if (!clip) {
+    return;
+  }
+
+  document.querySelectorAll('[data-prop]').forEach((input) => {
+    // kullanıcının o an yazdığı kutuyu ezme
+    if (input === document.activeElement && isTyping(input)) {
+      return;
+    }
+    const value = clip[input.dataset.prop];
+    if (input.type === 'checkbox') {
+      input.checked = value;
+      return;
+    }
+    input.value = typeof value === 'number' && input.type === 'number' ? value.toFixed(1) : value;
+  });
+  document.querySelectorAll('[data-label]').forEach((label) => {
+    label.textContent = clip[label.dataset.label] + (label.dataset.label === 'size' ? 'px' : '');
+  });
+};
+
+const addText = () => {
+  const video = getVideo();
+  if (!timeline.duration) {
+    setStatus('IMPORT A VIDEO FIRST');
+    return;
+  }
+
+  const len = Math.min(3, timeline.duration);
+  const start = Math.min(timeline.time, timeline.duration - len);
+  const clip = {
+    id: nextId++,
+    type: 'text',
+    text: 'hello world',
+    font: 'Roboto Condensed',
+    weight: '400',
+    size: Math.round(video.videoHeight * 0.12),
+    pixelate: 50,
+    sharp: false,
+    color: '#ffffff',
+    outline: '#000000',
+    outlineW: 0,
+    x: 0.5,
+    y: 0.8,
+    start,
+    end: start + len,
+    sprite: null
+  };
+  textClips.push(clip);
+  selectClip(clip.id);
+
+  // font ilk kez kullanılıyorsa yüklenince yazıyı yeniden çiz
+  document.fonts.load(`${clip.weight} 20px "${clip.font}"`).then(() => {
+    clip.sprite = null;
+  });
+  setStatus('TEXT ADDED');
+
+  // yazı kutusuna odaklan ki direkt yazmaya başlanabilsin
+  const textInput = document.querySelector('[data-prop="text"]');
+  textInput.focus();
+  textInput.select();
+};
+
+const NUMBER_PROPS = ['size', 'pixelate', 'outlineW', 'start', 'end'];
+
+const onPropInput = (input) => {
+  const clip = getSelected();
+  if (!clip) {
+    return;
+  }
+  const prop = input.dataset.prop;
+  let value = NUMBER_PROPS.includes(prop) ? parseFloat(input.value) : input.value;
+  if (input.type === 'checkbox') {
+    value = input.checked;
+  }
+  if (Number.isNaN(value)) {
+    return;
+  }
+
+  // zamanlar timeline'ın içinde ve start < end kalsın
+  if (prop === 'start') value = clamp(value, 0, clip.end - MIN_CLIP_LEN);
+  if (prop === 'end') value = clamp(value, clip.start + MIN_CLIP_LEN, timeline.duration);
+
+  clip[prop] = value;
+  clip.sprite = null; // görünüm değişti, sprite'ı yeniden üret
+
+  if (prop === 'font' || prop === 'weight') {
+    // font henüz yüklenmediyse yüklenince tekrar çiz
+    document.fonts.load(`${clip.weight} 20px "${clip.font}"`).then(() => {
+      clip.sprite = null;
+    });
+  }
+  fillInspector();
+  buildTracks();
+};
+
+/* --- önizlemede yazıyı mouse ile taşıma ve köşesinden boyutlandırma --- */
+
+// Mouse'un altında ne var? Önce seçili yazının köşeleri, sonra yazıların kendisi.
+const hitTestOverlay = (mx, my) => {
+  const selected = getActiveClips().find((clip) => clip.id === selectedId);
+  if (selected) {
+    const frame = getFrame(selected);
+    const reach = HANDLE_SIZE * getPxRatio();
+    const corner = Object.keys(frame.corners).find((key) => {
+      const [cx, cy] = frame.corners[key];
+      return Math.abs(mx - cx) <= reach && Math.abs(my - cy) <= reach;
+    });
+    if (corner) {
+      return { clip: selected, corner };
+    }
+  }
+
+  // en üstteki (en son eklenen) yazıdan başlayarak tıklanan yazıyı bul
+  const clip = getActiveClips().reverse().find((c) => {
+    const box = getTextBox(c, getVideo());
+    return mx >= box.x && mx <= box.x + box.w && my >= box.y && my <= box.y + box.h;
+  });
+  return clip ? { clip, corner: null } : null;
+};
+
+const CORNER_CURSORS = { tl: 'nwse-resize', br: 'nwse-resize', tr: 'nesw-resize', bl: 'nesw-resize' };
+
+const initOverlayDrag = () => {
+  const overlay = document.querySelector('#overlay');
+
+  // ekran koordinatını video pikseline çevir
+  const toVideo = (e) => {
+    const video = getVideo();
+    const rect = overlay.getBoundingClientRect();
+    return [
+      ((e.clientX - rect.left) / rect.width) * video.videoWidth,
+      ((e.clientY - rect.top) / rect.height) * video.videoHeight
+    ];
+  };
+
+  // üzerine gelince imleç neyi yapabileceğini göstersin
+  overlay.addEventListener('mousemove', (e) => {
+    if (e.buttons) return;
+    const hit = hitTestOverlay(...toVideo(e));
+    overlay.style.cursor = !hit ? 'default' : hit.corner ? CORNER_CURSORS[hit.corner] : 'move';
+  });
+
+  overlay.addEventListener('mousedown', (e) => {
+    const video = getVideo();
+    const [mx, my] = toVideo(e);
+    const hit = hitTestOverlay(mx, my);
+
+    if (!hit) {
+      selectClip(null);
+      return;
+    }
+    e.preventDefault();
+    const clip = hit.clip;
+    selectClip(clip.id);
+
+    let onMove;
+    if (hit.corner) {
+      // KÖŞEDEN BOYUTLANDIRMA: merkez sabit, mouse merkezden ne kadar uzaklaşırsa yazı o oranda büyür
+      const cx = clip.x * video.videoWidth;
+      const cy = clip.y * video.videoHeight;
+      const startDist = Math.max(1, Math.hypot(mx - cx, my - cy));
+      const startSize = clip.size;
+
+      onMove = (moveEvent) => {
+        const [x, y] = toVideo(moveEvent);
+        const dist = Math.hypot(x - cx, y - cy);
+        clip.size = clamp(Math.round(startSize * (dist / startDist)), 8, 600);
+        clip.sprite = null;
+        fillInspector();
+      };
+    } else {
+      // TAŞIMA
+      const offsetX = clip.x - mx / video.videoWidth;
+      const offsetY = clip.y - my / video.videoHeight;
+
+      onMove = (moveEvent) => {
+        const [x, y] = toVideo(moveEvent);
+        clip.x = clamp(x / video.videoWidth + offsetX, 0, 1);
+        clip.y = clamp(y / video.videoHeight + offsetY, 0, 1);
+      };
+    }
+
+    const onUp = () => {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+    };
+
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  });
+};
+
+const initText = () => {
+  document.querySelectorAll('.tab').forEach((tab) => {
+    tab.addEventListener('click', () => showTab(tab.dataset.tab));
+  });
+
+  document.querySelector('#addTextBtn').addEventListener('click', addText);
+  document.querySelector('#timelineAddText').addEventListener('click', addText);
+  document.querySelector('#deleteTextBtn').addEventListener('click', deleteSelected);
+
+  document.querySelector('#centerTextBtn').addEventListener('click', () => {
+    const clip = getSelected();
+    if (clip) {
+      clip.x = 0.5;
+      clip.y = 0.5;
+    }
+  });
+
+  document.querySelectorAll('[data-prop]').forEach((input) => {
+    input.addEventListener('input', () => onPropInput(input));
+  });
+
+  // Google fontları yüklenince tüm yazıları doğru fontla yeniden çiz
+  document.fonts.ready.then(() => {
+    textClips.forEach((clip) => {
+      clip.sprite = null;
+    });
+  });
+
+  initOverlayDrag();
+  fillInspector();
+  drawOverlay();
+};
+
+/* ---------- LAYOUT (PANEL RESIZE) ---------- */
+
+const defaultLayout = {
+  '--left-w': 260,
+  '--right-w': 280,
+  '--bottom-h': 240
+};
+
+const PREVIEW_MIN_W = 320;
+const PREVIEW_MIN_H = 200;
+
+const loadLayout = () => {
+  const saved = localStorage.getItem('pixelEditLayout');
+  if (saved) {
+    return { ...defaultLayout, ...JSON.parse(saved) };
+  }
+  return { ...defaultLayout };
+};
+
+const saveLayout = (layout) => {
+  localStorage.setItem('pixelEditLayout', JSON.stringify(layout));
+};
+
+// Her panelin alabileceği en küçük / en büyük boyut.
+// En büyük boyut, ortadaki PREVIEW'a yer kalacak şekilde pencereye göre hesaplanır.
+const getLimits = (cssVar, layout) => {
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+
+  if (cssVar === '--left-w') {
+    return { min: 160, max: W - layout['--right-w'] - PREVIEW_MIN_W - 40 };
+  }
+  if (cssVar === '--right-w') {
+    return { min: 200, max: W - layout['--left-w'] - PREVIEW_MIN_W - 40 };
+  }
+  return { min: 120, max: H - 52 - 20 - PREVIEW_MIN_H - 40 };
+};
+
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+const applyLayout = (layout) => {
+  Object.keys(layout).forEach((cssVar) => {
+    document.documentElement.style.setProperty(cssVar, layout[cssVar] + 'px');
+  });
+};
+
+const initResize = () => {
+  const layout = loadLayout();
+  applyLayout(layout);
+
+  document.querySelectorAll('.resizer').forEach((handle) => {
+    const cssVar = handle.dataset.var;
+    const isRow = cssVar === '--bottom-h';
+
+    handle.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const startSize = layout[cssVar];
+
+      handle.classList.add('dragging');
+
+      const onMove = (moveEvent) => {
+        // body class'ını ancak mouse gerçekten hareket edince ekle,
+        // yoksa çift tıklama tutamaca ulaşmıyor
+        document.body.classList.add(isRow ? 'resizing-row' : 'resizing-col');
+
+        const dx = moveEvent.clientX - startX;
+        const dy = moveEvent.clientY - startY;
+
+        // sol panel sağa çekince büyür, sağ panel ve timeline ters yönde büyür
+        let newSize = startSize + dx;
+        if (cssVar === '--right-w') newSize = startSize - dx;
+        if (cssVar === '--bottom-h') newSize = startSize - dy;
+
+        const { min, max } = getLimits(cssVar, layout);
+        layout[cssVar] = Math.round(clamp(newSize, min, max));
+        applyLayout(layout);
+      };
+
+      const onUp = () => {
+        handle.classList.remove('dragging');
+        document.body.classList.remove('resizing-row', 'resizing-col');
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup', onUp);
+        if (layout[cssVar] !== startSize) {
+          saveLayout(layout);
+          setStatus('LAYOUT SAVED');
+        }
+      };
+
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup', onUp);
+    });
+
+    handle.addEventListener('dblclick', () => {
+      layout[cssVar] = defaultLayout[cssVar];
+      applyLayout(layout);
+      saveLayout(layout);
+      setStatus('PANEL SIZE RESET');
+    });
+  });
+
+  // Pencere küçülünce paneller sığmazsa sınırlara geri çek
+  window.addEventListener('resize', () => {
+    Object.keys(layout).forEach((cssVar) => {
+      const { min, max } = getLimits(cssVar, layout);
+      layout[cssVar] = clamp(layout[cssVar], min, Math.max(min, max));
+    });
+    applyLayout(layout);
+  });
+};
+
+/* ---------- LAYOUT (PANEL MOVE) ---------- */
+
+// Hangi slotta hangi panel var: [sol, orta, sağ]
+const SLOTS = ['left', 'center', 'right'];
+const defaultPanelOrder = ['media', 'preview', 'props'];
+const DRAG_THRESHOLD = 5;
+
+const loadPanelOrder = () => {
+  const saved = JSON.parse(localStorage.getItem('pixelEditPanels') || 'null');
+  // Bozuk/eksik kayıt varsa varsayılana dön
+  const valid = saved && saved.length === 3 &&
+    defaultPanelOrder.every((name) => saved.includes(name));
+  return valid ? saved : [...defaultPanelOrder];
+};
+
+const applyPanelOrder = (order) => {
+  order.forEach((name, i) => {
+    document.querySelector(`[data-panel="${name}"]`).style.gridArea = SLOTS[i];
+  });
+};
+
+const initPanels = () => {
+  let order = loadPanelOrder();
+  applyPanelOrder(order);
+
+  document.querySelectorAll('[data-panel]').forEach((panel) => {
+    const header = panel.querySelector('.panel-header');
+
+    header.addEventListener('mousedown', (e) => {
+      // Başlıktaki buton/etiketlere tıklayınca sürükleme başlamasın
+      if (e.button !== 0 || e.target.closest('button, label, input')) {
+        return;
+      }
+      e.preventDefault();
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+      let dragging = false;
+      let target = null;
+      let ghost = null;
+
+      const clearTarget = () => {
+        if (target) target.classList.remove('drop-target');
+        target = null;
+      };
+
+      const onMove = (moveEvent) => {
+        // Küçük titremeleri sürükleme sayma
+        if (!dragging) {
+          const moved = Math.abs(moveEvent.clientX - startX) + Math.abs(moveEvent.clientY - startY);
+          if (moved < DRAG_THRESHOLD) return;
+          dragging = true;
+          panel.classList.add('drag-source');
+          document.body.classList.add('moving-panel');
+          ghost = document.createElement('div');
+          ghost.classList.add('drag-ghost');
+          ghost.textContent = panel.querySelector('h2').textContent;
+          document.body.appendChild(ghost);
+        }
+
+        ghost.style.left = moveEvent.clientX + 12 + 'px';
+        ghost.style.top = moveEvent.clientY + 12 + 'px';
+
+        // Mouse'un altındaki paneli bul
+        const under = document.elementFromPoint(moveEvent.clientX, moveEvent.clientY);
+        const hovered = under ? under.closest('[data-panel]') : null;
+        const newTarget = hovered && hovered !== panel ? hovered : null;
+
+        if (newTarget !== target) {
+          clearTarget();
+          target = newTarget;
+          if (target) target.classList.add('drop-target');
+        }
+      };
+
+      const onUp = () => {
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup', onUp);
+        if (!dragging) return;
+
+        panel.classList.remove('drag-source');
+        document.body.classList.remove('moving-panel');
+        ghost.remove();
+
+        if (target) {
+          // İki panelin slotlarını takas et
+          const a = order.indexOf(panel.dataset.panel);
+          const b = order.indexOf(target.dataset.panel);
+          [order[a], order[b]] = [order[b], order[a]];
+          applyPanelOrder(order);
+          localStorage.setItem('pixelEditPanels', JSON.stringify(order));
+          setStatus('SWAPPED: ' + panel.querySelector('h2').textContent +
+            ' <> ' + target.querySelector('h2').textContent);
+        }
+        clearTarget();
+      };
+
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup', onUp);
+    });
+
+    // Başlığa çift tıklayınca tüm panel yerleşimini sıfırla
+    header.addEventListener('dblclick', (e) => {
+      if (e.target.closest('button, label, input')) return;
+      order = [...defaultPanelOrder];
+      applyPanelOrder(order);
+      localStorage.removeItem('pixelEditPanels');
+      setStatus('PANEL LAYOUT RESET');
+    });
+  });
+};
+
+/* ---------- START ---------- */
+
+const init = () => {
+  initTheme();
+  initResize();
+  initPanels();
+  initMedia();
+  initPlayer();
+  initTimeline();
+  initText();
+};
+
+init();

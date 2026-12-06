@@ -1,0 +1,5 @@
+# npm install ile her zaman geri gelir, kaydetmeye gerek yok (çok büyük)
+node_modules/
+
+# macOS'un klasörlere koyduğu gereksiz dosya
+.DS_Store
