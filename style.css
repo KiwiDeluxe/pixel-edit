@@ -166,6 +166,15 @@ h2 {
   box-shadow: none;
 }
 
+/* kullanılamayan buton: soluk, basılmaz */
+.btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+  filter: none;
+  transform: none;
+  box-shadow: 3px 3px 0 #000000;
+}
+
 .btn-primary {
   background: var(--accent);
   color: #000000;

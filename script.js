@@ -133,6 +133,110 @@ const findClip = (id) =>
 // Seçili klip yazıysa onu döndürür (inspector için)
 const getSelected = () => textClips.find((clip) => clip.id === selectedId) || null;
 
+/* ---------- HISTORY (UNDO / REDO) ---------- */
+
+/*
+  Her düzenlemeden ÖNCE timeline'ın bir "fotoğrafını" (snapshot) çekip undoStack'e koyuyoruz.
+  Cmd+Z: şimdiki hali redoStack'e at, undoStack'teki son fotoğrafı geri yükle.
+  Cmd+Shift+Z: tam tersi.
+  Fotoğraf = kliplerin JSON hali (sprite gibi yeniden üretilebilen şeyler hariç).
+*/
+const HISTORY_LIMIT = 100;
+let undoStack = [];
+let redoStack = [];
+
+const takeSnapshot = () => ({
+  key: JSON.stringify({
+    text: textClips.map(({ sprite, ...rest }) => rest), // sprite'ı alma, yeniden çizilir
+    media: mediaClips
+  }),
+  selectedId
+});
+
+const restoreSnapshot = (snap) => {
+  const data = JSON.parse(snap.key);
+  textClips = data.text.map((clip) => ({ ...clip, sprite: null }));
+  mediaClips = data.media;
+  selectedId = findClip(snap.selectedId) ? snap.selectedId : null;
+  fillInspector();
+  buildTracks();
+  syncMedia(true);
+};
+
+const updateHistoryButtons = () => {
+  document.querySelector('#undoBtn').disabled = !undoStack.length;
+  document.querySelector('#redoBtn').disabled = !redoStack.length;
+};
+
+// "before" fotoğrafını kaydet, ama sadece gerçekten bir şey değiştiyse
+const pushHistory = (before) => {
+  if (before.key === takeSnapshot().key) {
+    return;
+  }
+  undoStack.push(before);
+  if (undoStack.length > HISTORY_LIMIT) {
+    undoStack.shift();
+  }
+  redoStack = []; // yeni bir düzenleme yapınca ileri alma geçmişi silinir
+  updateHistoryButtons();
+};
+
+// Tek seferlik işler için: önce fotoğraf çek, işi yap, değiştiyse kaydet
+const record = (action) => {
+  const before = takeSnapshot();
+  action();
+  pushHistory(before);
+};
+
+const undo = () => {
+  if (!undoStack.length) {
+    setStatus('NOTHING TO UNDO');
+    return;
+  }
+  redoStack.push(takeSnapshot());
+  restoreSnapshot(undoStack.pop());
+  updateHistoryButtons();
+  setStatus('UNDO');
+};
+
+const redo = () => {
+  if (!redoStack.length) {
+    setStatus('NOTHING TO REDO');
+    return;
+  }
+  undoStack.push(takeSnapshot());
+  restoreSnapshot(redoStack.pop());
+  updateHistoryButtons();
+  setStatus('REDO');
+};
+
+const clearHistory = () => {
+  undoStack = [];
+  redoStack = [];
+  updateHistoryButtons();
+};
+
+const initHistory = () => {
+  document.querySelector('#undoBtn').addEventListener('click', undo);
+  document.querySelector('#redoBtn').addEventListener('click', redo);
+
+  document.addEventListener('keydown', (e) => {
+    // yazı kutusundayken Cmd+Z kutunun kendi geri almasını yapsın
+    if (isTyping(e.target) || isModalOpen() || !(e.metaKey || e.ctrlKey)) {
+      return;
+    }
+    const key = e.key.toLowerCase();
+    if (key === 'z' && !e.shiftKey) {
+      e.preventDefault();
+      undo();
+    } else if ((key === 'z' && e.shiftKey) || key === 'y') {
+      e.preventDefault();
+      redo();
+    }
+  });
+  updateHistoryButtons();
+};
+
 /* ---------- MEDIA ---------- */
 
 const loadVideo = (url, name, item, filePath) => {
@@ -305,6 +409,7 @@ const setupTimeline = () => {
     clip.end = Math.min(clip.end, video.duration);
   });
   selectedId = null;
+  clearHistory(); // eski videonun geçmişi yeni videoda anlamsız
 
   buildRuler(video.duration);
   buildTracks();
@@ -466,7 +571,10 @@ const splitAtPlayhead = () => {
   const t = timeline.time;
   const selected = findClip(selectedId);
   const targets = selected ? [selected] : [...textClips, ...mediaClips].filter((c) => t > c.start && t < c.end);
-  const count = targets.filter((clip) => splitClip(clip, t)).length;
+  let count = 0;
+  record(() => {
+    count = targets.filter((clip) => splitClip(clip, t)).length;
+  });
   setStatus(count ? `CUT ${count} CLIP(S)` : 'NOTHING TO CUT HERE');
   buildTracks();
   syncMedia(true);
@@ -477,9 +585,11 @@ const deleteSelected = () => {
   if (!clip) {
     return;
   }
-  textClips = textClips.filter((c) => c !== clip);
-  mediaClips = mediaClips.filter((c) => c !== clip);
-  selectedId = null;
+  record(() => {
+    textClips = textClips.filter((c) => c !== clip);
+    mediaClips = mediaClips.filter((c) => c !== clip);
+    selectedId = null;
+  });
   fillInspector();
   buildTracks();
   syncMedia(true);
@@ -497,7 +607,11 @@ const onClipMouseDown = (e, clip) => {
 
   if (timeline.tool === 'cut') {
     const t = ((e.clientX - trackRect.left) / trackRect.width) * duration;
-    setStatus(splitClip(clip, t) ? 'CUT' : 'TOO CLOSE TO CLIP EDGE');
+    let ok = false;
+    record(() => {
+      ok = splitClip(clip, t);
+    });
+    setStatus(ok ? 'CUT' : 'TOO CLOSE TO CLIP EDGE');
     buildTracks();
     syncMedia(true);
     return;
@@ -525,6 +639,7 @@ const onClipMouseDown = (e, clip) => {
   }
 
   const startX = e.clientX;
+  const before = takeSnapshot(); // bırakınca bir şey değiştiyse geçmişe ekle
   const orig = { start: clip.start, end: clip.end, in: clip.in };
   const len = orig.end - orig.start;
 
@@ -558,6 +673,7 @@ const onClipMouseDown = (e, clip) => {
   const onUp = () => {
     document.removeEventListener('mousemove', onMove);
     document.removeEventListener('mouseup', onUp);
+    pushHistory(before);
   };
 
   document.addEventListener('mousemove', onMove);
@@ -873,7 +989,9 @@ const addText = () => {
     end: start + len,
     sprite: null
   };
-  textClips.push(clip);
+  record(() => {
+    textClips.push(clip);
+  });
   selectClip(clip.id);
 
   // font ilk kez kullanılıyorsa yüklenince yazıyı yeniden çiz
@@ -887,6 +1005,8 @@ const addText = () => {
   textInput.focus();
   textInput.select();
 };
+
+let propBefore = null; // inspector'da süren düzenlemenin "önceki" hali
 
 const NUMBER_PROPS = ['size', 'pixelate', 'outlineW', 'start', 'end'];
 
@@ -980,6 +1100,7 @@ const initOverlayDrag = () => {
     e.preventDefault();
     const clip = hit.clip;
     selectClip(clip.id);
+    const before = takeSnapshot(); // taşıma/boyutlandırma bitince geçmişe ekle
 
     let onMove;
     if (hit.corner) {
@@ -1011,6 +1132,7 @@ const initOverlayDrag = () => {
     const onUp = () => {
       document.removeEventListener('mousemove', onMove);
       document.removeEventListener('mouseup', onUp);
+      pushHistory(before);
     };
 
     document.addEventListener('mousemove', onMove);
@@ -1030,13 +1152,26 @@ const initText = () => {
   document.querySelector('#centerTextBtn').addEventListener('click', () => {
     const clip = getSelected();
     if (clip) {
-      clip.x = 0.5;
-      clip.y = 0.5;
+      record(() => {
+        clip.x = 0.5;
+        clip.y = 0.5;
+      });
     }
   });
 
   document.querySelectorAll('[data-prop]').forEach((input) => {
-    input.addEventListener('input', () => onPropInput(input));
+    // Slider'ı sürüklerken ya da yazı yazarken her harf ayrı bir geri alma adımı olmasın:
+    // ilk değişiklikte fotoğraf çek, kutudan çıkınca / slider'ı bırakınca (change) tek adım olarak kaydet
+    input.addEventListener('input', () => {
+      if (!propBefore) propBefore = takeSnapshot();
+      onPropInput(input);
+    });
+    input.addEventListener('change', () => {
+      if (propBefore) {
+        pushHistory(propBefore);
+        propBefore = null;
+      }
+    });
   });
 
   // Google fontları yüklenince tüm yazıları doğru fontla yeniden çiz
@@ -1396,6 +1531,7 @@ const init = () => {
   initTimeline();
   initText();
   initExport();
+  initHistory();
 };
 
 init();

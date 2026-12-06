@@ -58,6 +58,10 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   Dosyalar: `preload.js` (köprü, window.pixelEdit), `main.js` (IPC: export:choose-path/run/cancel/reveal), `exporter.js` (filter_complex kurar, FFmpeg'i çalıştırır, ilerlemeyi "time=" satırlarından okur).
   Video klipleri siyah zemine trim+setpts+overlay; yazılar renderer'da videoyla aynı boyutta şeffaf PNG'ye çizilip enable=between(t,...) ile ekleniyor (önizlemeyle birebir); ses klipleri atrim+adelay+amix.
   İlerleme penceresi (CANCEL / SHOW IN FINDER / CLOSE). Kaynak dosyanın diskteki yolu `webUtils.getPathForFile` ile alınıp `video.dataset.path`'te tutuluyor.
+- Undo/Redo: snapshot tabanlı (`takeSnapshot`, `pushHistory`, `record`, `undo`, `redo`; en fazla 100 adım).
+  Her düzenlemeden önce klip dizilerinin JSON fotoğrafı undoStack'e; yeni düzenleme redoStack'i temizler; yeni video yüklenince geçmiş sıfırlanır.
+  Sürüklemeler (timeline klibi, önizlemede taşıma/boyutlandırma) bırakınca tek adım; inspector'da input'lar ilk 'input'ta fotoğraf, 'change'de tek adım.
+  Cmd+Z / Cmd+Shift+Z (Cmd+Y) ve timeline'daki UNDO/REDO butonları; yazı kutusundayken Cmd+Z kutunun kendi geri alması.
 - Git: private GitHub repo (KiwiDeluxe/pixel-edit), SSH ile push.
 - Timeline düzenleme: oynatıcı artık timeline'ın kendi saatiyle çalışıyor (`timeline` objesi, `tick`, `syncMedia`).
   Video ve ses ayrı klipler (`mediaClips`: {type, start, end, in}); ses ayrı `<audio id="audioPlayer">`'dan çalıyor, video muted.
@@ -68,10 +72,9 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   Yazılar şimdilik sadece hafızada (kaydedilmiyor), export henüz yok.
 
 ## Sıradaki işler
-1. Undo/Redo (Cmd+Z).
-2. Proje kaydet/aç (.pxe JSON).
-3. Birden fazla videoyu timeline'a dizme, timeline zoom/snap, thumbnail/dalga formu, ses seviyesi/fade, menüleri çalıştırma, cetvel bug'ı (aynı saniye tekrar ediyor).
-4. Uzun vadeli hedef #2: yazıya efektler (fikir listesindeki animasyonlar), sonra Whisper, TTS, bitcrusher.
+1. Proje kaydet/aç (.pxe JSON) — snapshot'taki JSON yapısı tekrar kullanılabilir.
+2. Birden fazla videoyu timeline'a dizme, timeline zoom/snap, thumbnail/dalga formu, ses seviyesi/fade, menüleri çalıştırma, cetvel bug'ı (aynı saniye tekrar ediyor).
+3. Uzun vadeli hedef #2: yazıya efektler (fikir listesindeki animasyonlar), sonra Whisper, TTS, bitcrusher.
 
 ## Kod stili
 - JS: arrow function'lar, `document.querySelector`, `forEach`, işleri `initTheme`, `initMedia` gibi ayrı init fonksiyonlarına bölüp en sonda tek `init()` çağırmak.
