@@ -54,6 +54,11 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   Teknik: yazı küçük canvas'a anti-aliasing'li çizilir, imageSmoothing kapalı büyütülür (`#overlay`, iç çözünürlük = video çözünürlüğü). Sprite önbellekli (`clip.sprite`).
   Önizlemede sürükleyerek taşıma; T1 TEXT kanalında kaydırma/kısaltma; çakışan klipler şeritlere (lane) ayrılır, kanal yüksekliği büyür; Delete/Backspace ile silme.
   Önizlemede seçili yazının 4 köşesinde tutamaç var: köşeden çekince merkez sabit kalarak boyut değişiyor (`hitTestOverlay`, `getFrame`).
+- EXPORT (FFmpeg, `ffmpeg-static` npm paketi): EXPORT butonu -> kaydet penceresi -> .mp4 (H.264 + AAC).
+  Dosyalar: `preload.js` (köprü, window.pixelEdit), `main.js` (IPC: export:choose-path/run/cancel/reveal), `exporter.js` (filter_complex kurar, FFmpeg'i çalıştırır, ilerlemeyi "time=" satırlarından okur).
+  Video klipleri siyah zemine trim+setpts+overlay; yazılar renderer'da videoyla aynı boyutta şeffaf PNG'ye çizilip enable=between(t,...) ile ekleniyor (önizlemeyle birebir); ses klipleri atrim+adelay+amix.
+  İlerleme penceresi (CANCEL / SHOW IN FINDER / CLOSE). Kaynak dosyanın diskteki yolu `webUtils.getPathForFile` ile alınıp `video.dataset.path`'te tutuluyor.
+- Git: private GitHub repo (KiwiDeluxe/pixel-edit), SSH ile push.
 - Timeline düzenleme: oynatıcı artık timeline'ın kendi saatiyle çalışıyor (`timeline` objesi, `tick`, `syncMedia`).
   Video ve ses ayrı klipler (`mediaClips`: {type, start, end, in}); ses ayrı `<audio id="audioPlayer">`'dan çalıyor, video muted.
   Klipler (yazı/video/ses) gövdesinden kaydırılır, kenarından kısaltılır/uzatılır; video/ses klipleri komşusunun üstüne binemez, kaynağın dışına uzayamaz.
@@ -63,9 +68,10 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   Yazılar şimdilik sadece hafızada (kaydedilmiyor), export henüz yok.
 
 ## Sıradaki işler
-1. Uzun vadeli hedef #2: yazıya efektler (fikir listesindeki animasyonlar).
-   (İleride: birden fazla videoyu timeline'a dizme, undo/redo, snap.)
-2. Export (FFmpeg ile overlay'i videoya gömme).
+1. Undo/Redo (Cmd+Z).
+2. Proje kaydet/aç (.pxe JSON).
+3. Birden fazla videoyu timeline'a dizme, timeline zoom/snap, thumbnail/dalga formu, ses seviyesi/fade, menüleri çalıştırma, cetvel bug'ı (aynı saniye tekrar ediyor).
+4. Uzun vadeli hedef #2: yazıya efektler (fikir listesindeki animasyonlar), sonra Whisper, TTS, bitcrusher.
 
 ## Kod stili
 - JS: arrow function'lar, `document.querySelector`, `forEach`, işleri `initTheme`, `initMedia` gibi ayrı init fonksiyonlarına bölüp en sonda tek `init()` çağırmak.

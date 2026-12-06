@@ -20,7 +20,7 @@
       <button class="menu-btn">HELP</button>
     </nav>
     <div class="project-name">untitled_project</div>
-    <button class="btn btn-primary">EXPORT</button>
+    <button class="btn btn-primary" id="exportBtn">EXPORT</button>
   </header>
 
   <aside class="panel media-panel" data-panel="media">
@@ -203,6 +203,27 @@
   <div class="resizer resizer-right" data-var="--left-w" title="Drag to resize, double-click to reset"></div>
   <div class="resizer resizer-left" data-var="--right-w" title="Drag to resize, double-click to reset"></div>
   <div class="resizer resizer-top" data-var="--bottom-h" title="Drag to resize, double-click to reset"></div>
+
+  <!-- EXPORT penceresi -->
+  <div class="modal-backdrop" id="exportModal" hidden>
+    <div class="modal">
+      <div class="panel-header">
+        <h2>EXPORT</h2>
+      </div>
+      <div class="modal-body">
+        <p class="modal-title" id="exportTitle">RENDERING...</p>
+        <div class="progress">
+          <div class="progress-fill" id="exportBar"></div>
+        </div>
+        <p class="hint" id="exportDetail"></p>
+        <div class="modal-actions">
+          <button class="btn" id="exportCancel">CANCEL</button>
+          <button class="btn btn-primary" id="exportReveal" hidden>SHOW IN FINDER</button>
+          <button class="btn" id="exportClose" hidden>CLOSE</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <footer class="statusbar">
     <span id="status">READY</span>

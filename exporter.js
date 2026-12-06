@@ -1,0 +1,158 @@
+// EXPORT: timeline'ı FFmpeg ile tek bir .mp4 dosyasına çevirir.
+// Arayüz bize bir "iş" (job) yollar: kaynak video, klipler ve yazıların PNG resimleri.
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+// Paketlenmiş uygulamada FFmpeg app.asar'ın dışında durur
+const ffmpegPath = require('ffmpeg-static').replace('app.asar', 'app.asar.unpacked');
+
+let currentProcess = null;
+let cancelled = false;
+
+const num = (n) => Number(n).toFixed(3);
+
+// FFmpeg'i çalıştır, yazdığı her satırı onLine'a ver
+const runFfmpeg = (args, onLine) =>
+  new Promise((resolve) => {
+    const proc = spawn(ffmpegPath, args);
+    currentProcess = proc;
+    let log = '';
+    proc.stderr.on('data', (chunk) => {
+      const text = chunk.toString();
+      log = (log + text).slice(-4000);
+      if (onLine) onLine(text);
+    });
+    proc.on('close', (code) => {
+      currentProcess = null;
+      resolve({ code, log });
+    });
+  });
+
+// Kaynak videoda ses var mı, kaç FPS?
+const probeSource = async (sourcePath) => {
+  const { log } = await runFfmpeg(['-hide_banner', '-i', sourcePath]);
+  const fps = log.match(/(\d+(?:\.\d+)?) fps/);
+  return {
+    hasAudio: /Stream #.*Audio:/.test(log),
+    fps: fps ? parseFloat(fps[1]) : 30
+  };
+};
+
+/*
+  FİLTRE ZİNCİRİ (filter_complex) nasıl kuruluyor:
+  - Video: timeline boyunca siyah bir zemin. Her video klibi kaynağın ilgili parçasını kesip (trim)
+    timeline'daki yerine kaydırıp (setpts) zeminin üstüne koyuyor (overlay). Boşluklar siyah kalıyor.
+  - Yazılar: her yazı, videoyla aynı boyutta şeffaf bir PNG. Sadece kendi zaman aralığında
+    (enable=between(t, start, end)) üste ekleniyor.
+  - Ses: timeline boyunca sessizlik. Her ses klibi kesilip (atrim) yerine geciktirilerek (adelay)
+    sessizlikle karıştırılıyor (amix).
+*/
+const buildFilters = (job, probe) => {
+  const { width: W, height: H, duration: D } = job;
+  const filters = [];
+
+  filters.push(`color=c=black:s=${W}x${H}:r=${probe.fps}:d=${num(D)}[base]`);
+  let current = 'base';
+
+  job.videoClips.forEach((clip, i) => {
+    const len = clip.end - clip.start;
+    filters.push(
+      `[0:v]trim=start=${num(clip.in)}:end=${num(clip.in + len)},` +
+        `setpts=PTS-STARTPTS+${num(clip.start)}/TB,scale=${W}:${H},setsar=1[v${i}]`
+    );
+    filters.push(`[${current}][v${i}]overlay=eof_action=pass[vb${i}]`);
+    current = `vb${i}`;
+  });
+
+  job.texts.forEach((text, i) => {
+    const input = i + 1; // 0. girdi kaynak video, sonrakiler yazı PNG'leri
+    filters.push(
+      `[${current}][${input}:v]overlay=0:0:enable='between(t,${num(text.start)},${num(text.end)})'[t${i}]`
+    );
+    current = `t${i}`;
+  });
+
+  // H.264 çift sayı genişlik/yükseklik ister
+  filters.push(`[${current}]scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[vout]`);
+
+  filters.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${num(D)}[silence]`);
+  const audioClips = probe.hasAudio ? job.audioClips : [];
+  const audioLabels = ['[silence]'];
+
+  audioClips.forEach((clip, i) => {
+    const len = clip.end - clip.start;
+    const delayMs = Math.round(clip.start * 1000);
+    filters.push(
+      `[0:a]atrim=start=${num(clip.in)}:end=${num(clip.in + len)},asetpts=PTS-STARTPTS,` +
+        `aresample=48000,aformat=channel_layouts=stereo,adelay=${delayMs}:all=1[a${i}]`
+    );
+    audioLabels.push(`[a${i}]`);
+  });
+  filters.push(
+    `${audioLabels.join('')}amix=inputs=${audioLabels.length}:duration=first:normalize=0[aout]`
+  );
+
+  return filters.join(';');
+};
+
+const exportVideo = async (job, onProgress) => {
+  cancelled = false;
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pixel-edit-'));
+
+  try {
+    const probe = await probeSource(job.sourcePath);
+
+    // yazı resimlerini geçici klasöre yaz
+    const textInputs = [];
+    job.texts.forEach((text, i) => {
+      const pngPath = path.join(tempDir, `text_${i}.png`);
+      fs.writeFileSync(pngPath, Buffer.from(text.png));
+      textInputs.push('-i', pngPath);
+    });
+
+    const args = [
+      '-hide_banner', '-y',
+      '-i', job.sourcePath,
+      ...textInputs,
+      '-filter_complex', buildFilters(job, probe),
+      '-map', '[vout]', '-map', '[aout]',
+      '-t', num(job.duration),
+      '-c:v', 'libx264', '-preset', 'medium', '-crf', '18',
+      '-c:a', 'aac', '-b:a', '192k',
+      '-movflags', '+faststart',
+      job.outPath
+    ];
+
+    // FFmpeg "time=00:00:03.45" yazdıkça ilerlemeyi hesapla
+    const { code, log } = await runFfmpeg(args, (text) => {
+      const match = text.match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/);
+      if (match) {
+        const seconds = +match[1] * 3600 + +match[2] * 60 + +match[3];
+        onProgress(Math.min(1, seconds / job.duration));
+      }
+    });
+
+    if (cancelled) {
+      fs.rmSync(job.outPath, { force: true });
+      return { ok: false, cancelled: true };
+    }
+    if (code !== 0) {
+      return { ok: false, error: log.trim().split('\n').slice(-6).join('\n') };
+    }
+    onProgress(1);
+    return { ok: true, outPath: job.outPath };
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+};
+
+const cancelExport = () => {
+  if (currentProcess) {
+    cancelled = true;
+    currentProcess.kill('SIGKILL');
+  }
+};
+
+module.exports = { exportVideo, cancelExport, ffmpegPath };

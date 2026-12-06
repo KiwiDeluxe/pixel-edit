@@ -38,6 +38,9 @@ const setStatus = (text) => {
 const isTyping = (el) =>
   el.matches('textarea, select, input[type="text"], input[type="number"]');
 
+// Export penceresi açıksa klavye kısayolları çalışmasın
+const isModalOpen = () => !document.querySelector('#exportModal').hidden;
+
 const hexToRgb = (hex) => {
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
@@ -132,11 +135,12 @@ const getSelected = () => textClips.find((clip) => clip.id === selectedId) || nu
 
 /* ---------- MEDIA ---------- */
 
-const loadVideo = (url, name, item) => {
+const loadVideo = (url, name, item, filePath) => {
   pause();
   const video = getVideo();
   video.src = url;
   video.dataset.name = name;
+  video.dataset.path = filePath || ''; // export için diskteki yolu lazım
   video.muted = true;
   getAudio().src = url;
 
@@ -156,6 +160,7 @@ const addMediaItem = (file) => {
   }
 
   const url = URL.createObjectURL(file);
+  const filePath = window.pixelEdit ? window.pixelEdit.getFilePath(file) : '';
   const item = document.createElement('div');
   item.classList.add('media-item');
   item.innerHTML = `
@@ -167,11 +172,11 @@ const addMediaItem = (file) => {
   `;
 
   item.addEventListener('click', () => {
-    loadVideo(url, file.name, item);
+    loadVideo(url, file.name, item, filePath);
   });
 
   mediaList.appendChild(item);
-  loadVideo(url, file.name, item);
+  loadVideo(url, file.name, item, filePath);
 };
 
 const initMedia = () => {
@@ -333,7 +338,7 @@ const initPlayer = () => {
   video.addEventListener('durationchange', onDuration);
 
   document.addEventListener('keydown', (e) => {
-    if (isTyping(e.target)) {
+    if (isTyping(e.target) || isModalOpen()) {
       return;
     }
     if (e.code === 'Space') {
@@ -597,7 +602,7 @@ const initTimeline = () => {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (isTyping(e.target) || e.metaKey || e.ctrlKey) {
+    if (isTyping(e.target) || isModalOpen() || e.metaKey || e.ctrlKey) {
       return;
     }
     if (e.key === 'Delete' || e.key === 'Backspace') deleteSelected();
@@ -1046,6 +1051,115 @@ const initText = () => {
   drawOverlay();
 };
 
+/* ---------- EXPORT ---------- */
+
+// Bir yazıyı videoyla aynı boyutta şeffaf bir PNG'ye çiz (önizlemedekiyle birebir aynı)
+const renderTextPng = async (clip) => {
+  const video = getVideo();
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  const box = getTextBox(clip, video);
+  ctx.drawImage(getSprite(clip), box.x, box.y, box.w, box.h);
+
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  return new Uint8Array(await blob.arrayBuffer());
+};
+
+const showExportState = ({ title, progress, detail, done }) => {
+  document.querySelector('#exportModal').hidden = false;
+  if (title !== undefined) document.querySelector('#exportTitle').textContent = title;
+  if (progress !== undefined) document.querySelector('#exportBar').style.width = progress * 100 + '%';
+  if (detail !== undefined) document.querySelector('#exportDetail').textContent = detail;
+  document.querySelector('#exportCancel').hidden = !!done;
+  document.querySelector('#exportClose').hidden = !done;
+};
+
+let lastExportPath = '';
+let exportRunning = false; // geç gelen ilerleme mesajları "DONE!" yazısını ezmesin
+
+// Asıl export: timeline'ı bir "iş" paketine çevirip ana sürece (FFmpeg'e) yolla
+const runExport = async (outPath) => {
+  const video = getVideo();
+  pause();
+  document.querySelector('#exportReveal').hidden = true;
+  showExportState({ title: 'PREPARING...', progress: 0, detail: outPath, done: false });
+
+  // fontlar yüklü olsun ki yazılar doğru çizilsin
+  await document.fonts.ready;
+  const byTime = (a, b) => a.start - b.start;
+  const job = {
+    sourcePath: video.dataset.path,
+    outPath,
+    width: video.videoWidth,
+    height: video.videoHeight,
+    duration: timeline.duration,
+    videoClips: mediaClips.filter((c) => c.type === 'video').sort(byTime).map(({ start, end, in: inPoint }) => ({ start, end, in: inPoint })),
+    audioClips: mediaClips.filter((c) => c.type === 'audio').sort(byTime).map(({ start, end, in: inPoint }) => ({ start, end, in: inPoint })),
+    texts: await Promise.all(
+      textClips.map(async (clip) => ({ start: clip.start, end: clip.end, png: await renderTextPng(clip) }))
+    )
+  };
+
+  showExportState({ title: 'RENDERING...' });
+  setStatus('EXPORTING...');
+  exportRunning = true;
+  const result = await window.pixelEdit.exportVideo(job);
+  exportRunning = false;
+
+  if (result.ok) {
+    lastExportPath = result.outPath;
+    document.querySelector('#exportReveal').hidden = false;
+    showExportState({ title: 'DONE!', progress: 1, detail: result.outPath, done: true });
+    setStatus('EXPORTED: ' + result.outPath.split('/').pop());
+  } else if (result.cancelled) {
+    showExportState({ title: 'CANCELLED', progress: 0, detail: '', done: true });
+    setStatus('EXPORT CANCELLED');
+  } else {
+    showExportState({ title: 'EXPORT FAILED', detail: result.error, done: true });
+    setStatus('EXPORT FAILED');
+  }
+  return result;
+};
+
+const startExport = async () => {
+  const video = getVideo();
+  if (!timeline.duration) {
+    setStatus('IMPORT A VIDEO FIRST');
+    return;
+  }
+  if (!video.dataset.path) {
+    setStatus('CANNOT FIND THE SOURCE FILE ON DISK');
+    return;
+  }
+  const baseName = video.dataset.name.replace(/\.[^.]+$/, '');
+  const outPath = await window.pixelEdit.chooseExportPath(baseName + '_pixel.mp4');
+  if (outPath) {
+    runExport(outPath);
+  }
+};
+
+const initExport = () => {
+  if (!window.pixelEdit) {
+    return; // köprü yoksa (tarayıcıda açılmışsa) export yok
+  }
+  document.querySelector('#exportBtn').addEventListener('click', startExport);
+  document.querySelector('#exportCancel').addEventListener('click', () => window.pixelEdit.cancelExport());
+  document.querySelector('#exportClose').addEventListener('click', () => {
+    document.querySelector('#exportModal').hidden = true;
+  });
+  document.querySelector('#exportReveal').addEventListener('click', () => {
+    window.pixelEdit.revealFile(lastExportPath);
+  });
+
+  window.pixelEdit.onExportProgress((progress) => {
+    if (!exportRunning) return;
+    showExportState({ progress, title: `RENDERING... ${Math.round(progress * 100)}%` });
+  });
+};
+
 /* ---------- LAYOUT (PANEL RESIZE) ---------- */
 
 const defaultLayout = {
@@ -1281,6 +1395,7 @@ const init = () => {
   initPlayer();
   initTimeline();
   initText();
+  initExport();
 };
 
 init();

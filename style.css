@@ -703,6 +703,70 @@ body.moving-panel * {
   pointer-events: none;
 }
 
+/* ---------- EXPORT MODAL ---------- */
+
+/* ekranı karartan arka plan; ortada pencere */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+/* hidden attribute'u display:flex'i ezsin */
+.modal-backdrop[hidden] {
+  display: none;
+}
+
+.modal {
+  width: 440px;
+  max-width: calc(100vw - 32px);
+  background: var(--panel);
+  border: 3px solid #000000;
+  box-shadow: 6px 6px 0 #000000;
+}
+
+.modal-body {
+  padding: 20px;
+}
+
+.modal-title {
+  margin: 0 0 14px 0;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 10px;
+  color: var(--accent2);
+}
+
+/* pikselli ilerleme çubuğu: dolgu kesik kesik bloklardan oluşur */
+.progress {
+  height: 24px;
+  padding: 3px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 3px solid #000000;
+}
+
+.progress-fill {
+  width: 0%;
+  height: 100%;
+  background: repeating-linear-gradient(90deg, var(--accent) 0 10px, transparent 10px 13px);
+}
+
+.modal-body .hint {
+  margin-top: 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
 /* ---------- STATUS BAR ---------- */
 
 .statusbar {
