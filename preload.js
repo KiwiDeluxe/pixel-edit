@@ -19,5 +19,10 @@ contextBridge.exposeInMainWorld('pixelEdit', {
   },
 
   // dosyayı Finder'da göster
-  revealFile: (filePath) => ipcRenderer.invoke('export:reveal', filePath)
+  revealFile: (filePath) => ipcRenderer.invoke('export:reveal', filePath),
+
+  // proje kaydet / aç
+  saveProject: (options) => ipcRenderer.invoke('project:save', options),
+  openProject: () => ipcRenderer.invoke('project:open'),
+  locateVideo: (name) => ipcRenderer.invoke('project:locate-video', name)
 });

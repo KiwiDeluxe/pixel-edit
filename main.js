@@ -1,5 +1,7 @@
 const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
+const fs = require('fs');
+const { pathToFileURL } = require('url');
 const { exportVideo, cancelExport } = require('./exporter');
 
 const pencereAc = () => {
@@ -13,7 +15,101 @@ const pencereAc = () => {
   });
 
   pencere.loadFile('index.html');
+
+  // Kaydedilmemiş değişiklik varken pencere kapanmaya çalışırsa sor
+  pencere.webContents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(pencere, {
+      type: 'warning',
+      buttons: ['Quit Without Saving', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      message: 'You have unsaved changes.',
+      detail: 'If you quit now, your changes will be lost.'
+    });
+    if (choice === 0) {
+      event.preventDefault(); // "yine de kapat"
+    }
+  });
 };
+
+/* ---------- PROJECT (kaydet / aç) ---------- */
+
+const PROJECT_FILTER = [{ name: 'Pixel Edit Project', extensions: ['pxe'] }];
+
+// Projeyi kaydet. filePath yoksa (ilk kayıt / Save As) "farklı kaydet" penceresi açılır.
+ipcMain.handle('project:save', async (event, { filePath, defaultName, project }) => {
+  let target = filePath;
+  if (!target) {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const result = await dialog.showSaveDialog(window, {
+      title: 'Save Project',
+      defaultPath: path.join(app.getPath('documents'), defaultName),
+      filters: PROJECT_FILTER
+    });
+    if (result.canceled) {
+      return { canceled: true };
+    }
+    target = result.filePath;
+  }
+
+  // video yolunu proje dosyasına göre de kaydet: klasörü birlikte taşırsan yine bulunur
+  if (project.source && project.source.path) {
+    project.source.relativePath = path.relative(path.dirname(target), project.source.path);
+  }
+  fs.writeFileSync(target, JSON.stringify(project, null, 2));
+  return { ok: true, filePath: target };
+});
+
+// Proje dosyası seç, oku, videosunu bul
+ipcMain.handle('project:open', async (event) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  const result = await dialog.showOpenDialog(window, {
+    title: 'Open Project',
+    properties: ['openFile'],
+    filters: PROJECT_FILTER
+  });
+  if (result.canceled) {
+    return { canceled: true };
+  }
+  const filePath = result.filePaths[0];
+
+  let project;
+  try {
+    project = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch (error) {
+    return { error: 'This file is not a valid Pixel Edit project.' };
+  }
+  if (project.app !== 'pixel-edit') {
+    return { error: 'This file is not a valid Pixel Edit project.' };
+  }
+
+  // önce kayıtlı tam yol, yoksa proje dosyasına göre göreli yol
+  const source = project.source || {};
+  const candidates = [source.path, source.relativePath && path.resolve(path.dirname(filePath), source.relativePath)];
+  const found = candidates.find((candidate) => candidate && fs.existsSync(candidate)) || null;
+
+  return {
+    filePath,
+    project,
+    sourcePath: found,
+    sourceUrl: found ? pathToFileURL(found).href : null
+  };
+});
+
+// Video bulunamazsa kullanıcıya yerini sor
+ipcMain.handle('project:locate-video', async (event, name) => {
+  const window = BrowserWindow.fromWebContents(event.sender);
+  const result = await dialog.showOpenDialog(window, {
+    title: `Locate "${name}"`,
+    properties: ['openFile'],
+    filters: [{ name: 'Video', extensions: ['mp4', 'mov', 'webm', 'mkv', 'm4v', 'avi'] }]
+  });
+  if (result.canceled) {
+    return null;
+  }
+  const found = result.filePaths[0];
+  return { sourcePath: found, sourceUrl: pathToFileURL(found).href };
+});
 
 /* ---------- EXPORT (arayüzden gelen istekler) ---------- */
 

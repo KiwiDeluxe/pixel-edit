@@ -62,6 +62,11 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   Her düzenlemeden önce klip dizilerinin JSON fotoğrafı undoStack'e; yeni düzenleme redoStack'i temizler; yeni video yüklenince geçmiş sıfırlanır.
   Sürüklemeler (timeline klibi, önizlemede taşıma/boyutlandırma) bırakınca tek adım; inspector'da input'lar ilk 'input'ta fotoğraf, 'change'de tek adım.
   Cmd+Z / Cmd+Shift+Z (Cmd+Y) ve timeline'daki UNDO/REDO butonları; yazı kutusundayken Cmd+Z kutunun kendi geri alması.
+- Proje kaydet/aç (.pxe = JSON: source {name, path, relativePath}, mediaClips, textClips (sprite hariç), nextId, view {pps, fit, time}, version 1).
+  Cmd+S kaydet (ilk seferde "farklı kaydet"), Shift+Cmd+S farklı kaydet, Cmd+O aç, Cmd+E export. FILE menüsü (dropdown) aynı işleri yapıyor.
+  main.js: project:save / project:open / project:locate-video. Video taşınmışsa önce tam yol, sonra projeye göre göreli yol denenir, o da yoksa kullanıcıya "videoyu bul" penceresi açılır.
+  Açılan proje `pendingProject`'e konur, video yüklenince `setupTimeline` onu uygular. Başlıkta proje adı + kaydedilmemişse " *" (`isDirty` = snapshot != savedKey).
+  Kaydedilmemiş değişiklik varken: pencere kapanırsa main.js uyarı penceresi (will-prevent-unload), başka proje/video açarken confirm.
 - Git: private GitHub repo (KiwiDeluxe/pixel-edit), SSH ile push.
 - Timeline düzenleme: oynatıcı artık timeline'ın kendi saatiyle çalışıyor (`timeline` objesi, `tick`, `syncMedia`).
   Video ve ses ayrı klipler (`mediaClips`: {type, start, end, in}); ses ayrı `<audio id="audioPlayer">`'dan çalıyor, video muted.
@@ -76,9 +81,8 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   Yazılar şimdilik sadece hafızada (kaydedilmiyor), export henüz yok.
 
 ## Sıradaki işler
-1. Proje kaydet/aç (.pxe JSON) — snapshot'taki JSON yapısı tekrar kullanılabilir.
-2. Birden fazla videoyu timeline'a dizme, snap (mıknatıs), thumbnail/dalga formu, ses seviyesi/fade, menüleri çalıştırma.
-3. Uzun vadeli hedef #2: yazıya efektler (fikir listesindeki animasyonlar), sonra Whisper, TTS, bitcrusher.
+1. Birden fazla videoyu timeline'a dizme, snap (mıknatıs), thumbnail/dalga formu, ses seviyesi/fade, EDIT/VIEW/HELP menüleri.
+2. Uzun vadeli hedef #2: yazıya efektler (fikir listesindeki animasyonlar), sonra Whisper, TTS, bitcrusher.
 
 ## Kod stili
 - JS: arrow function'lar, `document.querySelector`, `forEach`, işleri `initTheme`, `initMedia` gibi ayrı init fonksiyonlarına bölüp en sonda tek `init()` çağırmak.

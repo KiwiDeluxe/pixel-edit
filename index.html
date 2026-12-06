@@ -14,12 +14,22 @@
       <span>PIXEL EDIT</span>
     </div>
     <nav class="menu">
-      <button class="menu-btn">FILE</button>
+      <div class="menu-wrap">
+        <button class="menu-btn" id="fileMenuBtn">FILE</button>
+        <div class="dropdown" id="fileMenu" hidden>
+          <button class="dropdown-item" data-action="open">Open Project...<span>&#8984;O</span></button>
+          <div class="dropdown-sep"></div>
+          <button class="dropdown-item" data-action="save">Save Project<span>&#8984;S</span></button>
+          <button class="dropdown-item" data-action="saveas">Save Project As...<span>&#8679;&#8984;S</span></button>
+          <div class="dropdown-sep"></div>
+          <button class="dropdown-item" data-action="export">Export Video...<span>&#8984;E</span></button>
+        </div>
+      </div>
       <button class="menu-btn">EDIT</button>
       <button class="menu-btn">VIEW</button>
       <button class="menu-btn">HELP</button>
     </nav>
-    <div class="project-name">untitled_project</div>
+    <div class="project-name" id="projectName">untitled_project</div>
     <button class="btn btn-primary" id="exportBtn">EXPORT</button>
   </header>
 
