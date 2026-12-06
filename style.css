@@ -881,6 +881,106 @@ body.moving-panel * {
   margin-top: 16px;
 }
 
+/* ---------- START SCREEN ---------- */
+
+.start-modal {
+  width: 600px;
+}
+
+.start-modal .panel-header h2 {
+  font-size: 12px;
+  color: var(--accent2);
+}
+
+.start-actions {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+
+.start-actions .btn {
+  flex: 1;
+  padding: 14px 12px;
+}
+
+.recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+/* bir proje satırı: solda bilgiler, sağda sil butonu */
+.recent-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 3px solid #000000;
+  cursor: pointer;
+}
+
+.recent-item:hover {
+  border-color: var(--accent2);
+}
+
+.recent-icon {
+  flex-shrink: 0;
+  width: 36px;
+  height: 28px;
+  background: var(--accent);
+  border: 2px solid #000000;
+  box-shadow: 3px 3px 0 var(--accent2);
+}
+
+.recent-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.recent-name {
+  font-family: 'Press Start 2P', monospace;
+  font-size: 10px;
+  margin-bottom: 4px;
+}
+
+.recent-meta,
+.recent-path {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 16px;
+  opacity: 0.6;
+}
+
+.recent-path {
+  font-size: 14px;
+  opacity: 0.4;
+}
+
+/* silinmiş/taşınmış proje: soluk */
+.recent-item.missing {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.recent-item.missing:hover {
+  border-color: #000000;
+}
+
+.recent-remove {
+  flex-shrink: 0;
+}
+
+.recent-empty {
+  padding: 20px 0;
+  text-align: center;
+  opacity: 0.5;
+}
+
 /* ---------- STATUS BAR ---------- */
 
 .statusbar {

@@ -36,6 +36,43 @@ const pencereAc = () => {
 
 const PROJECT_FILTER = [{ name: 'Pixel Edit Project', extensions: ['pxe'] }];
 
+/* --- Son projeler: kullanıcının uygulama klasöründe küçük bir JSON dosyasında tutuluyor --- */
+
+const RECENT_LIMIT = 12;
+const recentFile = () => path.join(app.getPath('userData'), 'recent-projects.json');
+
+const readRecent = () => {
+  try {
+    return JSON.parse(fs.readFileSync(recentFile(), 'utf8'));
+  } catch (error) {
+    return []; // dosya yoksa ya da bozuksa boş liste
+  }
+};
+
+const writeRecent = (list) => {
+  fs.writeFileSync(recentFile(), JSON.stringify(list.slice(0, RECENT_LIMIT), null, 2));
+};
+
+// Projeyi listenin en üstüne koy (zaten varsa eski kaydını sil)
+const addRecent = (filePath, project) => {
+  const list = readRecent().filter((item) => item.path !== filePath);
+  list.unshift({
+    path: filePath,
+    name: path.basename(filePath, '.pxe'),
+    video: project.source ? project.source.name : '',
+    openedAt: new Date().toISOString()
+  });
+  writeRecent(list);
+};
+
+ipcMain.handle('recent:list', () =>
+  readRecent().map((item) => ({ ...item, exists: fs.existsSync(item.path) }))
+);
+
+ipcMain.handle('recent:remove', (event, filePath) => {
+  writeRecent(readRecent().filter((item) => item.path !== filePath));
+});
+
 // Projeyi kaydet. filePath yoksa (ilk kayıt / Save As) "farklı kaydet" penceresi açılır.
 ipcMain.handle('project:save', async (event, { filePath, defaultName, project }) => {
   let target = filePath;
@@ -57,21 +94,28 @@ ipcMain.handle('project:save', async (event, { filePath, defaultName, project })
     project.source.relativePath = path.relative(path.dirname(target), project.source.path);
   }
   fs.writeFileSync(target, JSON.stringify(project, null, 2));
+  addRecent(target, project);
   return { ok: true, filePath: target };
 });
 
-// Proje dosyası seç, oku, videosunu bul
-ipcMain.handle('project:open', async (event) => {
-  const window = BrowserWindow.fromWebContents(event.sender);
-  const result = await dialog.showOpenDialog(window, {
-    title: 'Open Project',
-    properties: ['openFile'],
-    filters: PROJECT_FILTER
-  });
-  if (result.canceled) {
-    return { canceled: true };
+// Proje dosyasını oku ve videosunu bul. filePath verilmezse (Open Project...) dosya seçme penceresi açılır.
+ipcMain.handle('project:open', async (event, givenPath) => {
+  let filePath = givenPath;
+  if (!filePath) {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const result = await dialog.showOpenDialog(window, {
+      title: 'Open Project',
+      properties: ['openFile'],
+      filters: PROJECT_FILTER
+    });
+    if (result.canceled) {
+      return { canceled: true };
+    }
+    filePath = result.filePaths[0];
   }
-  const filePath = result.filePaths[0];
+  if (!fs.existsSync(filePath)) {
+    return { error: 'This project file was moved or deleted.' };
+  }
 
   let project;
   try {
@@ -88,6 +132,7 @@ ipcMain.handle('project:open', async (event) => {
   const candidates = [source.path, source.relativePath && path.resolve(path.dirname(filePath), source.relativePath)];
   const found = candidates.find((candidate) => candidate && fs.existsSync(candidate)) || null;
 
+  addRecent(filePath, project);
   return {
     filePath,
     project,

@@ -67,6 +67,9 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   main.js: project:save / project:open / project:locate-video. Video taşınmışsa önce tam yol, sonra projeye göre göreli yol denenir, o da yoksa kullanıcıya "videoyu bul" penceresi açılır.
   Açılan proje `pendingProject`'e konur, video yüklenince `setupTimeline` onu uygular. Başlıkta proje adı + kaydedilmemişse " *" (`isDirty` = snapshot != savedKey).
   Kaydedilmemiş değişiklik varken: pencere kapanırsa main.js uyarı penceresi (will-prevent-unload), başka proje/video açarken confirm.
+- Başlangıç ekranı (`initStartScreen`): uygulama açılınca + NEW PROJECT (video import), OPEN PROJECT..., RECENT PROJECTS listesi (ad, video, "x hours ago", yol).
+  Liste main.js'te userData/recent-projects.json (en fazla 12); her kaydet/açta en üste çıkar. Silinmiş dosya "MISSING" olarak soluk görünür, X ile listeden kaldırılır.
+  FILE > Recent Projects... ekranı tekrar açar; Esc / X kapatır. `openProject(filePath)` yol verilirse pencere açmadan direkt açar.
 - Git: private GitHub repo (KiwiDeluxe/pixel-edit), SSH ile push.
 - Timeline düzenleme: oynatıcı artık timeline'ın kendi saatiyle çalışıyor (`timeline` objesi, `tick`, `syncMedia`).
   Video ve ses ayrı klipler (`mediaClips`: {type, start, end, in}); ses ayrı `<audio id="audioPlayer">`'dan çalıyor, video muted.

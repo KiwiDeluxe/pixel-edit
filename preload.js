@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('pixelEdit', {
 
   // proje kaydet / aç
   saveProject: (options) => ipcRenderer.invoke('project:save', options),
-  openProject: () => ipcRenderer.invoke('project:open'),
+  openProject: (filePath) => ipcRenderer.invoke('project:open', filePath),
+  getRecentProjects: () => ipcRenderer.invoke('recent:list'),
+  removeRecentProject: (filePath) => ipcRenderer.invoke('recent:remove', filePath),
   locateVideo: (name) => ipcRenderer.invoke('project:locate-video', name)
 });

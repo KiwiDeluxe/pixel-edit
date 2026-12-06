@@ -17,6 +17,7 @@
       <div class="menu-wrap">
         <button class="menu-btn" id="fileMenuBtn">FILE</button>
         <div class="dropdown" id="fileMenu" hidden>
+          <button class="dropdown-item" data-action="recent">Recent Projects...<span></span></button>
           <button class="dropdown-item" data-action="open">Open Project...<span>&#8984;O</span></button>
           <div class="dropdown-sep"></div>
           <button class="dropdown-item" data-action="save">Save Project<span>&#8984;S</span></button>
@@ -223,6 +224,24 @@
   <div class="resizer resizer-right" data-var="--left-w" title="Drag to resize, double-click to reset"></div>
   <div class="resizer resizer-left" data-var="--right-w" title="Drag to resize, double-click to reset"></div>
   <div class="resizer resizer-top" data-var="--bottom-h" title="Drag to resize, double-click to reset"></div>
+
+  <!-- BAŞLANGIÇ EKRANI: son projeler -->
+  <div class="modal-backdrop" id="startScreen" hidden>
+    <div class="modal start-modal">
+      <div class="panel-header">
+        <h2>PIXEL EDIT</h2>
+        <button class="btn btn-small" id="startClose" title="Close (Esc)">X</button>
+      </div>
+      <div class="modal-body">
+        <div class="start-actions">
+          <button class="btn btn-primary" id="startNew">+ NEW PROJECT</button>
+          <button class="btn" id="startOpen">OPEN PROJECT...</button>
+        </div>
+        <p class="section-title">RECENT PROJECTS</p>
+        <div class="recent-list" id="recentList"></div>
+      </div>
+    </div>
+  </div>
 
   <!-- EXPORT penceresi -->
   <div class="modal-backdrop" id="exportModal" hidden>
