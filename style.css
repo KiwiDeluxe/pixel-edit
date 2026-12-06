@@ -486,31 +486,54 @@ video {
   border-bottom: 2px solid rgba(0, 0, 0, 0.5);
 }
 
+/* görünen pencere: yatay kaydırılır */
 .track-area {
   position: relative;
   flex: 1;
-  overflow: hidden;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
   cursor: pointer;
 }
 
+/* asıl içerik: genişliği zoom'a göre JS ile ayarlanır */
+.track-content {
+  position: relative;
+  min-height: 100%;
+}
+
+/* ara çizgiler arka plan, genişliği (background-size) JS'ten gelir */
 .ruler {
   position: relative;
   height: 28px;
   border-bottom: 3px solid #000000;
-  background-image:
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.4) 0 2px, transparent 2px 10%),
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.15) 0 2px, transparent 2px 2%);
-  background-size: 100% 100%, 100% 8px;
-  background-position: 0 0, 0 100%;
-  background-repeat: no-repeat;
+  background-image: linear-gradient(90deg, rgba(255, 255, 255, 0.15) 0 2px, transparent 2px);
+  background-size: 10px 8px;
+  background-position: 0 100%;
+  background-repeat: repeat-x;
 }
 
+/* ana çizgi + etiket */
 .ruler-label {
   position: absolute;
-  top: 2px;
+  top: 0;
+  bottom: 0;
   padding-left: 5px;
   font-size: 15px;
-  opacity: 0.6;
+  line-height: 22px;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.6);
+  border-left: 2px solid rgba(255, 255, 255, 0.4);
+}
+
+.zoom-group {
+  display: flex;
+  gap: 2px;
+  margin-right: 10px;
+}
+
+.zoom-group .btn {
+  min-width: 28px;
 }
 
 .track {
@@ -573,6 +596,26 @@ body.tool-cut .clip {
 
 body.tool-cut .clip-handle {
   display: none;
+}
+
+/* sürüklenen klip diğerlerinin üstünde, yarı saydam */
+.clip.dragging {
+  z-index: 3;
+  opacity: 0.75;
+  cursor: grabbing;
+}
+
+/* "buraya girecek" çizgisi */
+.insert-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  margin-left: -2px;
+  z-index: 4;
+  background: var(--accent2);
+  box-shadow: 0 0 0 2px #000000;
+  pointer-events: none;
 }
 
 .clip-handle {
@@ -791,6 +834,7 @@ body.moving-panel * {
 
 ::-webkit-scrollbar {
   width: 10px;
+  height: 10px;
 }
 
 ::-webkit-scrollbar-track {

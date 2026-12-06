@@ -65,15 +65,19 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
 - Git: private GitHub repo (KiwiDeluxe/pixel-edit), SSH ile push.
 - Timeline düzenleme: oynatıcı artık timeline'ın kendi saatiyle çalışıyor (`timeline` objesi, `tick`, `syncMedia`).
   Video ve ses ayrı klipler (`mediaClips`: {type, start, end, in}); ses ayrı `<audio id="audioPlayer">`'dan çalıyor, video muted.
-  Klipler (yazı/video/ses) gövdesinden kaydırılır, kenarından kısaltılır/uzatılır; video/ses klipleri komşusunun üstüne binemez, kaynağın dışına uzayamaz.
+  Klipler (yazı/video/ses) gövdesinden kaydırılır, kenarından kısaltılır/uzatılır (kısaltırken komşunun içine giremez, kaynağın dışına uzayamaz).
+  Video/ses klibi diğer kliplerin üstünden serbestçe sürüklenir; bırakınca MOUSE'un altındaki klibin önüne/arkasına "araya yerleşir" (rearrange: eski yer kapanır, yeni yerde açılır; A B C -> C'yi öne = C A B). Sürüklerken cyan çizgi girecek yeri gösterir (`findInsertTarget`, `applyRearrange`). Boş alana bırakılırsa olduğu yerde kalır.
   CUT aracı (C) ile klibe tıklayınca o noktadan bölünür; S = playhead'den böl (seçili klip ya da altındaki tümü); V = SELECT; Delete/Backspace = seçili klibi sil.
   Video klibi olmayan yerde önizleme siyah. Boş timeline alanına bas-sürükle = scrub. Infinity süreli webm'ler otomatik düzeltiliyor.
-  Timeline uzunluğu = yüklenen videonun süresi (şimdilik tek video kaynağı).
+  Timeline uzunluğu = en sondaki klibin bittiği an (`updateDuration`, `buildTracks` içinde her seferinde); tek video kaynağı.
+- Timeline zoom: konumlar piksel cinsinden (`timeline.pps` = saniye başına piksel), `#trackArea` yatay kaydırılır, içindeki `#trackContent` genişler.
+  `-` / `+` / FIT butonları, klavyede - / = / 0, trackpad pinch ya da Cmd+tekerlek (mouse'un altındaki an sabit kalır, `setZoom`). En yakın 400px/sn.
+  Cetvel zoom'a göre adım seçer (`RULER_STEPS`, 1 sn altı adımda 00:03.5 formatı). Oynarken playhead ekrandan çıkarsa timeline takip eder. Panel boyu değişince FIT modundaysa yeniden sığar (ResizeObserver).
   Yazılar şimdilik sadece hafızada (kaydedilmiyor), export henüz yok.
 
 ## Sıradaki işler
 1. Proje kaydet/aç (.pxe JSON) — snapshot'taki JSON yapısı tekrar kullanılabilir.
-2. Birden fazla videoyu timeline'a dizme, timeline zoom/snap, thumbnail/dalga formu, ses seviyesi/fade, menüleri çalıştırma, cetvel bug'ı (aynı saniye tekrar ediyor).
+2. Birden fazla videoyu timeline'a dizme, snap (mıknatıs), thumbnail/dalga formu, ses seviyesi/fade, menüleri çalıştırma.
 3. Uzun vadeli hedef #2: yazıya efektler (fikir listesindeki animasyonlar), sonra Whisper, TTS, bitcrusher.
 
 ## Kod stili

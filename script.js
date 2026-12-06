@@ -111,7 +111,9 @@ const timeline = {
   playing: false,
   lastTick: 0,
   tool: 'select',   // 'select' ya da 'cut'
-  src: ''           // hangi video için kuruldu
+  src: '',          // hangi video için kuruldu
+  pps: 50,          // ZOOM: saniye başına kaç piksel (pixels per second)
+  fit: true         // true ise timeline pencereye sığacak şekilde otomatik ayarlanır
 };
 
 // Video ve ses klipleri: start/end timeline'daki yeri, "in" kaynağın (videonun) kaçıncı saniyesinden başladığı.
@@ -356,8 +358,13 @@ const updateTimecode = () => {
 };
 
 const updatePlayhead = () => {
-  if (timeline.duration) {
-    document.querySelector('#playhead').style.left = (timeline.time / timeline.duration) * 100 + '%';
+  const x = timeline.time * timeline.pps;
+  document.querySelector('#playhead').style.left = x + 'px';
+
+  // oynarken playhead ekrandan çıkarsa timeline onu takip etsin
+  const area = document.querySelector('#trackArea');
+  if (timeline.playing && (x > area.scrollLeft + area.clientWidth - 20 || x < area.scrollLeft)) {
+    area.scrollLeft = x - 40;
   }
 };
 
@@ -411,8 +418,8 @@ const setupTimeline = () => {
   selectedId = null;
   clearHistory(); // eski videonun geçmişi yeni videoda anlamsız
 
-  buildRuler(video.duration);
-  buildTracks();
+  updateDuration();
+  fitZoom();
   fillInspector();
   syncMedia(true);
 };
@@ -458,15 +465,44 @@ const initPlayer = () => {
 
 /* ---------- TIMELINE ---------- */
 
-const buildRuler = (duration) => {
+// Timeline'ın uzunluğu = en sondaki klibin bittiği an.
+// Klipler sağa taşındıkça timeline uzar, sondakiler silinince kısalır.
+const updateDuration = () => {
+  const ends = [...mediaClips, ...textClips].map((clip) => clip.end);
+  timeline.duration = ends.length ? Math.max(...ends) : 0;
+  timeline.time = Math.min(timeline.time, timeline.duration);
+};
+
+const getContent = () => document.querySelector('#trackContent');
+
+// Ekrandaki mouse konumu -> timeline'daki saniye (kaydırma ve zoom hesaba katılır)
+const xToTime = (clientX) => (clientX - getContent().getBoundingClientRect().left) / timeline.pps;
+
+// Cetvel aralığı: etiketler arası en az ~90px olacak en küçük "güzel" adımı seç
+const RULER_STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+
+const formatRulerTime = (t, step) => {
+  if (step >= 1) {
+    return formatTime(t);
+  }
+  const min = Math.floor(t / 60);
+  const sec = (t % 60).toFixed(1).padStart(4, '0');
+  return String(min).padStart(2, '0') + ':' + sec;
+};
+
+const buildRuler = (width) => {
   const ruler = document.querySelector('#ruler');
   ruler.innerHTML = '';
+  const pps = timeline.pps;
+  const step = RULER_STEPS.find((s) => s * pps >= 90) || RULER_STEPS[RULER_STEPS.length - 1];
 
-  for (let i = 0; i < 10; i++) {
+  // ana çizgiler etiketlerle, ara çizgiler (5'te bir) CSS arka planıyla
+  ruler.style.backgroundSize = `${(step / 5) * pps}px 8px`;
+  for (let t = 0; t * pps < width; t += step) {
     const label = document.createElement('span');
     label.classList.add('ruler-label');
-    label.style.left = i * 10 + '%';
-    label.textContent = formatTime((duration / 10) * i);
+    label.style.left = t * pps + 'px';
+    label.textContent = formatRulerTime(t, step);
     ruler.appendChild(label);
   }
 };
@@ -477,8 +513,8 @@ const makeClipEl = (clip, label, extraClass) => {
   el.classList.add('clip');
   if (extraClass) el.classList.add(extraClass);
   el.classList.toggle('selected', clip.id === selectedId);
-  el.style.left = (clip.start / timeline.duration) * 100 + '%';
-  el.style.width = ((clip.end - clip.start) / timeline.duration) * 100 + '%';
+  el.style.left = clip.start * timeline.pps + 'px';
+  el.style.width = (clip.end - clip.start) * timeline.pps + 'px';
   el.textContent = label || ' ';
   el.innerHTML += '<div class="clip-handle clip-handle-left"></div><div class="clip-handle clip-handle-right"></div>';
 
@@ -531,9 +567,17 @@ const buildTextTrack = () => {
 };
 
 const buildTracks = () => {
-  if (!timeline.duration) {
+  if (!timeline.src) {
     return;
   }
+  updateDuration();
+
+  // içerik genişliği: en az görünen alan kadar, sonda biraz boşluk
+  const area = document.querySelector('#trackArea');
+  const width = Math.max(area.clientWidth, timeline.duration * timeline.pps + END_PADDING);
+  getContent().style.width = width + 'px';
+
+  buildRuler(width);
   buildTextTrack();
   buildMediaTrack('video');
   buildMediaTrack('audio');
@@ -596,17 +640,79 @@ const deleteSelected = () => {
   setStatus(clip.type === 'text' ? 'TEXT DELETED' : clip.type.toUpperCase() + ' CLIP DELETED');
 };
 
+// Video/ses klibi bırakıldığı yerde başka kliplerin üstüne geliyorsa nereye girecek?
+// MOUSE hangi klibin üstündeyse: o klibin ortasından önceyse ÖNÜNE, sonraysa ARKASINA girer.
+// (mouse boşluktaysa klibin ortasına bakılır)
+const findInsertTarget = (clip, pointerTime) => {
+  const eps = 1e-6;
+  const others = mediaClips.filter((c) => c.type === clip.type && c !== clip);
+  const overlapped = others.filter((c) => c.start < clip.end - eps && c.end > clip.start + eps);
+  if (!overlapped.length) {
+    return null;
+  }
+  const center = (clip.start + clip.end) / 2;
+  const target =
+    others.find((c) => pointerTime >= c.start && pointerTime < c.end) ||
+    overlapped.find((c) => center >= c.start && center < c.end) ||
+    overlapped.sort((a, b) => Math.abs(center - (a.start + a.end) / 2) - Math.abs(center - (b.start + b.end) / 2))[0];
+  const ref = pointerTime >= target.start && pointerTime < target.end ? pointerTime : center;
+  const before = ref < (target.start + target.end) / 2;
+  return { target, before, time: before ? target.start : target.end };
+};
+
+/*
+  ARAYA YERLEŞTİRME (rearrange):
+  1) Klibi eski yerinden çıkar: arkasındaki klipler onun boyu kadar sola kayar (delik kapanır).
+  2) Hedef noktadan sonraki klipler onun boyu kadar sağa kayar (yer açılır).
+  3) Klip açılan yere oturur.
+  Örn. A B C sırasında C'yi A'nın önüne bırakırsan: C A B.
+*/
+const applyRearrange = (clip, orig, insert) => {
+  const eps = 1e-6;
+  const len = orig.end - orig.start;
+  const others = mediaClips.filter((c) => c.type === clip.type && c !== clip);
+
+  others.forEach((c) => {
+    if (c.start >= orig.end - eps) {
+      c.start -= len;
+      c.end -= len;
+    }
+  });
+  const point = insert.before ? insert.target.start : insert.target.end;
+  others.forEach((c) => {
+    if (c.start >= point - eps) {
+      c.start += len;
+      c.end += len;
+    }
+  });
+  clip.start = point;
+  clip.end = point + len;
+};
+
+// Sürüklerken "buraya girecek" çizgisini göster
+const showInsertMarker = (track, insert) => {
+  let marker = track.querySelector('.insert-marker');
+  if (!insert) {
+    if (marker) marker.remove();
+    return;
+  }
+  if (!marker) {
+    marker = document.createElement('div');
+    marker.classList.add('insert-marker');
+  }
+  marker.style.left = insert.time * timeline.pps + 'px';
+  track.appendChild(marker);
+};
+
 // Klip üzerinde mouse: CUT aracıyla böl, SELECT aracıyla kaydır / kenarından kısalt-uzat
 const onClipMouseDown = (e, clip) => {
   e.preventDefault();
   e.stopPropagation();
 
   const track = e.currentTarget.parentElement;
-  const trackRect = track.getBoundingClientRect();
-  const duration = timeline.duration;
 
   if (timeline.tool === 'cut') {
-    const t = ((e.clientX - trackRect.left) / trackRect.width) * duration;
+    const t = xToTime(e.clientX);
     let ok = false;
     record(() => {
       ok = splitClip(clip, t);
@@ -626,9 +732,9 @@ const onClipMouseDown = (e, clip) => {
   const isMedia = clip.type !== 'text';
   const sourceDuration = getVideo().duration;
 
-  // Video/ses kanalında klipler üst üste binemez: komşuların sınırlarını bul
+  // Kısaltıp uzatırken video/ses klipleri komşusunun içine giremez
   let minStart = 0;
-  let maxEnd = duration;
+  let maxEnd = Infinity;
   if (isMedia) {
     mediaClips
       .filter((c) => c.type === clip.type && c !== clip)
@@ -642,12 +748,14 @@ const onClipMouseDown = (e, clip) => {
   const before = takeSnapshot(); // bırakınca bir şey değiştiyse geçmişe ekle
   const orig = { start: clip.start, end: clip.end, in: clip.in };
   const len = orig.end - orig.start;
+  let insert = null;
 
   const onMove = (moveEvent) => {
-    const dt = ((moveEvent.clientX - startX) / trackRect.width) * duration;
+    const dt = (moveEvent.clientX - startX) / timeline.pps;
 
     if (mode === 'move') {
-      clip.start = clamp(orig.start + dt, minStart, maxEnd - len);
+      // serbestçe kaydır (diğer kliplerin üstünden geçebilir)
+      clip.start = Math.max(0, orig.start + dt);
       clip.end = clip.start + len;
     } else if (mode === 'left') {
       let start = clamp(orig.start + dt, minStart, orig.end - MIN_CLIP_LEN);
@@ -666,6 +774,13 @@ const onClipMouseDown = (e, clip) => {
       clip.end = end;
     }
     buildTracks();
+    if (mode === 'move' && isMedia) {
+      // sürüklenen klip en üstte görünsün, girecek yer çizgiyle gösterilsin
+      const el = [...track.children].find((child) => child.classList.contains('selected'));
+      if (el) el.classList.add('dragging');
+      insert = findInsertTarget(clip, xToTime(moveEvent.clientX));
+      showInsertMarker(track, insert);
+    }
     fillInspector();
     syncMedia(!timeline.playing);
   };
@@ -673,6 +788,12 @@ const onClipMouseDown = (e, clip) => {
   const onUp = () => {
     document.removeEventListener('mousemove', onMove);
     document.removeEventListener('mouseup', onUp);
+    if (insert) {
+      applyRearrange(clip, orig, insert);
+      setStatus('CLIP MOVED');
+    }
+    buildTracks();
+    syncMedia(true);
     pushHistory(before);
   };
 
@@ -689,18 +810,75 @@ const setTool = (tool) => {
   setStatus('TOOL: ' + tool.toUpperCase());
 };
 
+/* --- ZOOM --- */
+
+const MAX_PPS = 400; // en yakın: 1 saniye = 400px (30fps'de bir kare ~13px)
+const END_PADDING = 40; // timeline'ın sonunda bırakılan boşluk (px)
+
+// Zoom'u değiştir; anchorX (ekrandaki bir nokta) altındaki an yerinde kalsın
+const setZoom = (pps, anchorX) => {
+  const area = document.querySelector('#trackArea');
+  const areaRect = area.getBoundingClientRect();
+  const anchor = anchorX !== undefined ? anchorX : areaRect.left + area.clientWidth / 2;
+  const anchorTime = xToTime(anchor);
+
+  const minPps = (area.clientWidth / Math.max(1, timeline.duration)) * 0.5;
+  timeline.pps = clamp(pps, minPps, MAX_PPS);
+  buildTracks();
+  area.scrollLeft = anchorTime * timeline.pps - (anchor - areaRect.left);
+  updatePlayhead();
+};
+
+const zoomBy = (factor, anchorX) => {
+  timeline.fit = false;
+  setZoom(timeline.pps * factor, anchorX);
+};
+
+// Bütün timeline görünen alana sığsın
+const fitZoom = () => {
+  const area = document.querySelector('#trackArea');
+  timeline.fit = true;
+  timeline.pps = (area.clientWidth - END_PADDING) / Math.max(1, timeline.duration);
+  buildTracks();
+  area.scrollLeft = 0;
+  updatePlayhead();
+};
+
 const initTimeline = () => {
   const trackArea = document.querySelector('#trackArea');
 
-  // Boş yere bas-sürükle: playhead'i gezdir (scrub)
-  trackArea.addEventListener('mousedown', (e) => {
-    if (!timeline.duration) {
+  document.querySelector('#zoomInBtn').addEventListener('click', () => zoomBy(1.5));
+  document.querySelector('#zoomOutBtn').addEventListener('click', () => zoomBy(1 / 1.5));
+  document.querySelector('#zoomFitBtn').addEventListener('click', fitZoom);
+
+  // Trackpad'de iki parmakla sıkıştırma (pinch) ya da Cmd + tekerlek: mouse'un olduğu yere zoom
+  trackArea.addEventListener('wheel', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || !timeline.src) {
       return;
     }
-    const seek = (clientX) => {
-      const rect = trackArea.getBoundingClientRect();
-      setTime(((clientX - rect.left) / rect.width) * timeline.duration);
-    };
+    e.preventDefault();
+    zoomBy(Math.exp(-e.deltaY * 0.01), e.clientX);
+  }, { passive: false });
+
+  // Panel boyutu değişince "sığdır" modundaysak yeniden sığdır.
+  // Sadece genişlik değişince ve bir sonraki karede tepki ver (kaydırma çubuğu çıkıp kaybolunca sonsuz döngüye girmesin)
+  let lastWidth = 0;
+  new ResizeObserver(() => {
+    requestAnimationFrame(() => {
+      if (!timeline.src || trackArea.clientWidth === lastWidth) return;
+      lastWidth = trackArea.clientWidth;
+      if (timeline.fit) fitZoom();
+      else buildTracks();
+    });
+  }).observe(trackArea);
+
+  // Boş yere bas-sürükle: playhead'i gezdir (scrub)
+  trackArea.addEventListener('mousedown', (e) => {
+    // alttaki kaydırma çubuğuna basıldıysa scrub yapma
+    if (!timeline.src || e.clientY > trackArea.getBoundingClientRect().top + trackArea.clientHeight) {
+      return;
+    }
+    const seek = (clientX) => setTime(xToTime(clientX));
     seek(e.clientX);
     selectClip(null);
 
@@ -725,6 +903,9 @@ const initTimeline = () => {
     if (e.key === 'v' || e.key === 'V') setTool('select');
     if (e.key === 'c' || e.key === 'C') setTool('cut');
     if (e.key === 's' || e.key === 'S') splitAtPlayhead();
+    if (e.key === '=' || e.key === '+') zoomBy(1.5);
+    if (e.key === '-') zoomBy(1 / 1.5);
+    if (e.key === '0') fitZoom();
   });
 };
 
@@ -964,13 +1145,13 @@ const fillInspector = () => {
 
 const addText = () => {
   const video = getVideo();
-  if (!timeline.duration) {
+  if (!timeline.src) {
     setStatus('IMPORT A VIDEO FIRST');
     return;
   }
 
-  const len = Math.min(3, timeline.duration);
-  const start = Math.min(timeline.time, timeline.duration - len);
+  const len = 3;
+  const start = timeline.time;
   const clip = {
     id: nextId++,
     type: 'text',
@@ -1026,7 +1207,7 @@ const onPropInput = (input) => {
 
   // zamanlar timeline'ın içinde ve start < end kalsın
   if (prop === 'start') value = clamp(value, 0, clip.end - MIN_CLIP_LEN);
-  if (prop === 'end') value = clamp(value, clip.start + MIN_CLIP_LEN, timeline.duration);
+  if (prop === 'end') value = Math.max(value, clip.start + MIN_CLIP_LEN);
 
   clip[prop] = value;
   clip.sprite = null; // görünüm değişti, sprite'ı yeniden üret
