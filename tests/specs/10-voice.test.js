@@ -244,6 +244,16 @@ module.exports = {
     expect('READ ALOUD reads only the selected words', lines.length === 1 && lines[0] === 'Merhaba arkadaşlar', JSON.stringify(lines));
     await js('closeVoiceDialog()');
 
+    // --- PREVIEW: çalışırken ilerleme çubuğu görünür (ilk seferde model inerken boş "..." kalmasın), sonra ses çalar
+    await js('openVoiceDialog()');
+    await wait(200);
+    const previewing = js('previewVoice()');
+    await wait(150);
+    expect('PREVIEW shows the progress screen while working', await js("!document.querySelector('#voiceWorking').hidden && document.querySelector('#voicePhase').textContent.includes('PREVIEW')"));
+    await previewing;
+    expect('PREVIEW plays the voice and returns to the form', await js("!document.querySelector('#voiceForm').hidden && !!previewAudio"));
+    await js('stopVoicePreview(); closeVoiceDialog()');
+
     // --- iptal
     const pending = js(`window.pixelEdit.speak(${JSON.stringify({ text: (EN + ' ').repeat(6), steps: 10, voice: 'F1' })})`);
     await wait(700);

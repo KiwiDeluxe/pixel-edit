@@ -38,6 +38,7 @@ const saveVoicePrefs = () => localStorage.setItem('pixelEditVoicePrefs', JSON.st
 
 let voiceRunning = false;
 let voiceCancelled = false;
+let voicePreviewing = false; // PREVIEW çalışıyor (ilerleme başlığı farklı)
 let voiceTarget = null; // EDIT VOICE: yeniden yapılacak ses klibi
 let voiceLines = [];    // pencerede listelenen satırlar: { text, start, end, textId, checked }
 
@@ -142,7 +143,7 @@ const onVoiceProgress = (p) => {
     return;
   }
   const overall = (index + p.progress) / count;
-  showVoiceState({ title: `SPEAKING... ${index + 1} / ${count}`, progress: overall });
+  showVoiceState({ title: voicePreviewing ? 'MAKING PREVIEW...' : `SPEAKING... ${index + 1} / ${count}`, progress: overall });
   bar.classList.toggle('busy', p.progress === 0);
 };
 
@@ -264,19 +265,26 @@ const previewVoice = async () => {
     return;
   }
   stopVoicePreview();
-  const button = document.querySelector('#voicePreview');
-  button.disabled = true;
-  button.textContent = '...';
+  // ilk seferde model iner: GENERATE gibi ilerleme çubuğu + CANCEL göster
   voiceRunning = true;
+  voiceCancelled = false;
+  voicePreviewing = true;
   voiceJobInfo = { index: 0, count: 1 };
+  showVoiceState({ working: true, title: 'MAKING PREVIEW...', progress: 0, detail: `"${job.text.slice(0, 60)}"`, done: false });
   const result = await window.pixelEdit.speak(speakOptions(job.text, voicePrefs, job.fitTo));
   voiceRunning = false;
-  button.disabled = false;
-  button.innerHTML = '&#9654; PREVIEW';
+  voicePreviewing = false;
+  document.querySelector('#voiceBar').parentElement.classList.remove('busy');
   if (!result.ok) {
-    if (result.error) setStatus(result.error, 'error');
+    if (result.error) {
+      showVoiceState({ title: "COULDN'T MAKE THE VOICE", progress: 0, detail: result.error, done: true });
+      setStatus('VOICE FAILED', 'error');
+    } else {
+      showVoiceState({ working: false });
+    }
     return;
   }
+  showVoiceState({ working: false });
   // 8-bit açıksa önizleme de efektli çalsın
   const ctx = getAudioCtx();
   await ctx.resume();
@@ -292,7 +300,7 @@ const previewVoice = async () => {
   } else {
     node.connect(ctx.destination);
   }
-  previewAudio.play();
+  previewAudio.play().catch(() => {}); // hemen durdurulursa hata vermesin
   setStatus('PREVIEW: ' + job.text.slice(0, 40));
 };
 
