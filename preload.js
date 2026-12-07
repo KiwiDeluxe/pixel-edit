@@ -21,6 +21,10 @@ contextBridge.exposeInMainWorld('pixelEdit', {
   // dosyayı Finder'da göster
   revealFile: (filePath) => ipcRenderer.invoke('export:reveal', filePath),
 
+  // timeline'daki küçük kareler ve ses dalgası
+  getThumbnails: (sourcePath, duration) => ipcRenderer.invoke('media:thumbnails', sourcePath, duration),
+  getPeaks: (sourcePath) => ipcRenderer.invoke('media:peaks', sourcePath),
+
   // proje kaydet / aç
   saveProject: (options) => ipcRenderer.invoke('project:save', options),
   openProject: (filePath) => ipcRenderer.invoke('project:open', filePath),

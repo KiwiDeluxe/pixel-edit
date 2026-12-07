@@ -15,7 +15,7 @@
     </div>
     <nav class="menu">
       <div class="menu-wrap">
-        <button class="menu-btn" id="fileMenuBtn">FILE</button>
+        <button class="menu-btn" id="fileMenuBtn" data-menu="fileMenu">FILE</button>
         <div class="dropdown" id="fileMenu" hidden>
           <button class="dropdown-item" data-action="new">New Project<span>&#8984;N</span></button>
           <button class="dropdown-item" data-action="recent">Recent Projects...<span></span></button>
@@ -27,9 +27,40 @@
           <button class="dropdown-item" data-action="export">Export Video...<span>&#8984;E</span></button>
         </div>
       </div>
-      <button class="menu-btn">EDIT</button>
-      <button class="menu-btn">VIEW</button>
-      <button class="menu-btn">HELP</button>
+      <div class="menu-wrap">
+        <button class="menu-btn" id="editMenuBtn" data-menu="editMenu">EDIT</button>
+        <div class="dropdown" id="editMenu" hidden>
+          <button class="dropdown-item" data-action="undo"><b>Undo</b><span>&#8984;Z</span></button>
+          <button class="dropdown-item" data-action="redo"><b>Redo</b><span>&#8679;&#8984;Z</span></button>
+          <div class="dropdown-sep"></div>
+          <button class="dropdown-item" data-action="split"><b>Split at Playhead</b><span>S</span></button>
+          <button class="dropdown-item" data-action="delete"><b>Delete Selected Clip</b><span>&#9003;</span></button>
+          <div class="dropdown-sep"></div>
+          <button class="dropdown-item" data-action="tool" data-value="select"><b>Select Tool</b><span>V</span></button>
+          <button class="dropdown-item" data-action="tool" data-value="cut"><b>Cut Tool</b><span>C</span></button>
+          <button class="dropdown-item" data-action="snap"><b>Snap: ON</b><span>N</span></button>
+        </div>
+      </div>
+      <div class="menu-wrap">
+        <button class="menu-btn" id="viewMenuBtn" data-menu="viewMenu">VIEW</button>
+        <div class="dropdown" id="viewMenu" hidden>
+          <button class="dropdown-item" data-action="zoomIn"><b>Zoom In</b><span>=</span></button>
+          <button class="dropdown-item" data-action="zoomOut"><b>Zoom Out</b><span>-</span></button>
+          <button class="dropdown-item" data-action="zoomFit"><b>Fit Timeline</b><span>0</span></button>
+          <div class="dropdown-sep"></div>
+          <button class="dropdown-item" data-action="projectSize"><b>Project Size...</b><span></span></button>
+          <button class="dropdown-item" data-action="theme"><b>Theme...</b><span></span></button>
+          <div class="dropdown-sep"></div>
+          <button class="dropdown-item" data-action="resetLayout"><b>Reset Panel Layout</b><span></span></button>
+        </div>
+      </div>
+      <div class="menu-wrap">
+        <button class="menu-btn" id="helpMenuBtn" data-menu="helpMenu">HELP</button>
+        <div class="dropdown" id="helpMenu" hidden>
+          <button class="dropdown-item" data-action="shortcuts"><b>Keyboard Shortcuts</b><span>?</span></button>
+          <button class="dropdown-item" data-action="about"><b>About Pixel Edit</b><span></span></button>
+        </div>
+      </div>
     </nav>
     <div class="project-name" id="projectName">untitled_project</div>
     <button class="btn btn-primary" id="exportBtn">EXPORT</button>
@@ -49,7 +80,10 @@
   <main class="panel preview-panel" data-panel="preview">
     <div class="panel-header">
       <h2>PREVIEW</h2>
-      <span class="tag" id="videoInfo">NO VIDEO</span>
+      <div class="menu-wrap">
+        <button class="tag tag-btn" id="videoInfo" data-menu="sizeMenu" title="Project size">NO VIDEO</button>
+        <div class="dropdown dropdown-right" id="sizeMenu" hidden></div>
+      </div>
     </div>
     <div class="stage" id="stage">
       <!-- Proje çerçevesi: her videonun kendi <video>/<audio> elemanı JS ile buraya eklenir -->
@@ -70,7 +104,7 @@
     <div class="panel-header">
       <h2>INSPECTOR</h2>
       <div class="tabs">
-        <button class="btn btn-small tab active" data-tab="text">TEXT</button>
+        <button class="btn btn-small tab active" data-tab="text">CLIP</button>
         <button class="btn btn-small tab" data-tab="theme">THEME</button>
       </div>
     </div>
@@ -79,7 +113,32 @@
     <div class="panel-body tab-content" data-tab="text">
       <button class="btn btn-primary btn-full btn-add-text" id="addTextBtn">+ ADD TEXT</button>
 
-      <p class="empty" id="textEmpty">No text selected.<br>Import a video, then add text.</p>
+      <p class="empty" id="textEmpty">No clip selected.<br>Click a clip on the timeline, or add text.</p>
+
+      <!-- Video / ses klibi seçilince -->
+      <div id="mediaProps" hidden>
+        <p class="section-title" id="mediaTitle"></p>
+        <p class="hint" id="mediaInfo"></p>
+        <p class="hint" id="videoHint">To change the volume, select its audio clip on the A1 track.</p>
+        <div id="audioControls">
+          <p class="section-title">AUDIO</p>
+          <div class="prop-row">
+            <span>Volume</span>
+            <span class="prop-value" data-mlabel="volume"></span>
+          </div>
+          <input type="range" class="range-input" data-mprop="volume" min="0" max="200" step="5">
+          <div class="prop-row">
+            <span>Fade in</span>
+            <span class="prop-value" data-mlabel="fadeIn"></span>
+          </div>
+          <input type="range" class="range-input" data-mprop="fadeIn" min="0" max="5" step="0.1">
+          <div class="prop-row">
+            <span>Fade out</span>
+            <span class="prop-value" data-mlabel="fadeOut"></span>
+          </div>
+          <input type="range" class="range-input" data-mprop="fadeOut" min="0" max="5" step="0.1">
+        </div>
+      </div>
 
       <div id="textProps" hidden>
         <p class="section-title">CONTENT</p>
@@ -245,6 +304,7 @@
       <div class="tools">
         <button class="btn btn-small tool active" data-tool="select" title="Select tool (V)">SELECT</button>
         <button class="btn btn-small tool" data-tool="cut" title="Cut tool (C) - click a clip to split it. S splits at playhead.">CUT</button>
+        <button class="btn btn-small" id="snapBtn" title="Snap clips to edges and playhead (N)">SNAP</button>
         <div class="zoom-group">
           <button class="btn btn-small" id="zoomOutBtn" title="Zoom out (-)">-</button>
           <button class="btn btn-small" id="zoomFitBtn" title="Fit timeline (0)">FIT</button>
@@ -270,6 +330,7 @@
           <div class="track" id="videoTrack"></div>
           <div class="track" id="audioTrack"></div>
           <div class="playhead" id="playhead"></div>
+          <div class="snap-line" id="snapLine" hidden></div>
         </div>
       </div>
     </div>
@@ -296,6 +357,17 @@
         <p class="section-title">RECENT PROJECTS</p>
         <div class="recent-list" id="recentList"></div>
       </div>
+    </div>
+  </div>
+
+  <!-- HELP penceresi: kısayollar / hakkında -->
+  <div class="modal-backdrop" id="helpModal" hidden>
+    <div class="modal help-modal">
+      <div class="panel-header">
+        <h2 id="helpTitle">HELP</h2>
+        <button class="btn btn-small" id="helpClose" title="Close (Esc)">X</button>
+      </div>
+      <div class="modal-body help-body" id="helpBody"></div>
     </div>
   </div>
 

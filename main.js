@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { exportVideo, cancelExport } = require('./exporter');
+const mediaAnalysis = require('./media-analysis');
 
 const pencereAc = () => {
   const pencere = new BrowserWindow({
@@ -165,6 +166,11 @@ ipcMain.handle('project:locate-video', async (event, name) => {
   const found = result.filePaths[0];
   return { sourcePath: found, sourceUrl: pathToFileURL(found).href };
 });
+
+/* ---------- MEDYA ANALİZİ (timeline kareleri ve dalga formu) ---------- */
+
+ipcMain.handle('media:thumbnails', (event, sourcePath, duration) => mediaAnalysis.thumbnails(sourcePath, duration));
+ipcMain.handle('media:peaks', (event, sourcePath) => mediaAnalysis.peaks(sourcePath));
 
 /* ---------- EXPORT (arayüzden gelen istekler) ---------- */
 

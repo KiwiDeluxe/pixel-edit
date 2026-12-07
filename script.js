@@ -39,7 +39,8 @@ const isTyping = (el) =>
   el.matches('textarea, select, input[type="text"], input[type="number"]');
 
 // Export penceresi açıksa klavye kısayolları çalışmasın
-const isModalOpen = () => !document.querySelector('#exportModal').hidden;
+const isModalOpen = () =>
+  !document.querySelector('#exportModal').hidden || !document.querySelector('#helpModal').hidden;
 
 const hexToRgb = (hex) => {
   const n = parseInt(hex.slice(1), 16);
@@ -112,6 +113,7 @@ const timeline = {
   lastTick: 0,
   tool: 'select',   // 'select' ya da 'cut'
   pps: 50,          // ZOOM: saniye başına kaç piksel (pixels per second)
+  snap: true,       // mıknatıs: sürüklenen klip kenarlara/playhead'e yapışsın
   fit: true         // true ise timeline pencereye sığacak şekilde otomatik ayarlanır
 };
 
@@ -156,7 +158,9 @@ let redoStack = [];
 const takeSnapshot = () => ({
   key: JSON.stringify({
     text: textClips.map(({ sprite, ...rest }) => rest), // sprite'ı alma, yeniden çizilir
-    media: mediaClips
+    media: mediaClips,
+    res: [project.width, project.height], // proje boyutu değişikliği de geri alınabilsin
+    removed: sources.filter((src) => src.removed).map((src) => src.id) // listeden silinen videolar
   }),
   selectedId
 });
@@ -165,6 +169,11 @@ const restoreSnapshot = (snap) => {
   const data = JSON.parse(snap.key);
   textClips = data.text.map((clip) => ({ ...clip, sprite: null }));
   mediaClips = data.media;
+  if (data.res && data.res[0] && (data.res[0] !== project.width || data.res[1] !== project.height)) {
+    setResolution(data.res[0], data.res[1]);
+    spriteCache.clear();
+  }
+  sources.forEach((src) => setSourceRemoved(src, (data.removed || []).includes(src.id)));
   selectedId = findClip(snap.selectedId) ? snap.selectedId : null;
   fillInspector();
   buildTracks();
@@ -276,6 +285,7 @@ const createMediaItem = (src) => {
       <div class="media-meta"></div>
     </div>
     <button class="btn btn-small media-add" title="Add to end of timeline">+</button>
+    <button class="btn btn-small media-remove" title="Remove from project">X</button>
   `;
   // dosya adı kullanıcıdan geliyor: HTML olarak yorumlanmasın
   item.querySelector('.media-name').textContent = src.name;
@@ -289,10 +299,53 @@ const createMediaItem = (src) => {
     e.stopPropagation();
     appendSource(src);
   });
+  item.querySelector('.media-remove').addEventListener('click', (e) => {
+    e.stopPropagation();
+    removeSource(src);
+  });
 
   mediaList.appendChild(item);
   src.item = item;
   makeThumbnail(src);
+};
+
+// Listede görünen video yoksa "No media yet" yazısını göster
+const refreshMediaEmpty = () => {
+  const mediaList = document.querySelector('#mediaList');
+  const anyVisible = sources.some((src) => !src.removed);
+  let empty = mediaList.querySelector('.empty');
+  if (!anyVisible && !empty) {
+    empty = document.createElement('p');
+    empty.classList.add('empty');
+    empty.innerHTML = 'No media yet.<br>Click + IMPORT to add videos.';
+    mediaList.prepend(empty);
+  } else if (anyVisible && empty) {
+    empty.remove();
+  }
+};
+
+// Videoyu listeden gizle / geri getir (silme geri alınabilsin diye video tamamen yok edilmiyor)
+const setSourceRemoved = (src, removed) => {
+  src.removed = removed;
+  if (src.item) src.item.hidden = removed;
+  refreshMediaEmpty();
+};
+
+// Videoyu projeden kaldır: timeline'da kullanılıyorsa sor, kliplerini de sil
+const removeSource = (src) => {
+  const used = mediaClips.filter((c) => c.sourceId === src.id);
+  if (used.length && !confirm(`"${src.name}" is used in ${used.length} clip(s) on the timeline.\nRemove the video and those clips?`)) {
+    return;
+  }
+  record(() => {
+    mediaClips = mediaClips.filter((c) => c.sourceId !== src.id);
+    setSourceRemoved(src, true);
+    if (!findClip(selectedId)) selectedId = null;
+  });
+  buildTracks();
+  fillInspector();
+  syncMedia(true);
+  setStatus(`REMOVED: ${src.name}`);
 };
 
 // Videodan küçük bir kare yakalayıp medya listesinde göster
@@ -331,7 +384,8 @@ const loadSource = ({ id, name, path, url }) =>
     audio.preload = 'auto';
     audio.src = url;
 
-    const src = { id, name, path, url, video, audio, duration: 0, width: 0, height: 0, item: null };
+    const src = { id, name, path, url, video, audio, duration: 0, width: 0, height: 0, item: null, gain: null };
+    connectAudio(src);
 
     const finish = () => {
       src.duration = video.duration;
@@ -395,7 +449,8 @@ const insertSourceAt = (src, point) => {
   record(() => {
     ['video', 'audio'].forEach((type) => {
       makeRoom(type, point, len);
-      mediaClips.push({ id: nextId++, type, sourceId: src.id, start: point, end: point + len, in: 0 });
+      const clip = { id: nextId++, type, sourceId: src.id, start: point, end: point + len, in: 0 };
+      mediaClips.push(type === 'audio' ? { ...clip, ...AUDIO_DEFAULTS } : clip);
     });
   });
   buildTracks();
@@ -421,6 +476,7 @@ const importSource = async ({ name, path, url }) => {
     }
     createMediaItem(src);
     appendSource(src);
+    analyzeSource(src); // beklemeden: hazır olunca timeline'a çizilir
     if (timeline.fit) {
       fitZoom(); // yeni video eklenince hepsi görünsün
     }
@@ -451,6 +507,42 @@ const initMedia = () => {
       await importFile(file); // sırayla, seçilen sırada sona eklensin
     }
   });
+};
+
+/* ---------- AUDIO (ses seviyesi + fade) ---------- */
+
+/*
+  Her kaynağın <audio> elemanı Web Audio'daki bir "kazanç" (GainNode) düğümünden geçerek hoparlöre gider:
+  audio -> gain -> hoparlör. gain 1 = %100, 2 = %200. Fade = kazancı zamanla 0'dan 1'e (ya da tersi) götürmek.
+  (Normal audio.volume en fazla 1 olabildiği için %100'ün üstüne çıkmak bu yolla mümkün.)
+*/
+let audioCtx = null;
+const getAudioCtx = () => {
+  if (!audioCtx) audioCtx = new AudioContext();
+  return audioCtx;
+};
+
+const connectAudio = (src) => {
+  const ctx = getAudioCtx();
+  const node = ctx.createMediaElementSource(src.audio);
+  src.gain = ctx.createGain();
+  node.connect(src.gain);
+  src.gain.connect(ctx.destination);
+};
+
+// Ses kliplerinin varsayılan ayarları
+const AUDIO_DEFAULTS = { volume: 100, fadeIn: 0, fadeOut: 0 };
+const audioProps = (clip) => ({ ...AUDIO_DEFAULTS, ...clip });
+
+// t anında bir ses klibinin kazancı (ses seviyesi x fade)
+const gainAt = (clip, t) => {
+  const { volume, fadeIn, fadeOut } = audioProps(clip);
+  const len = clip.end - clip.start;
+  const local = t - clip.start;
+  let gain = volume / 100;
+  if (fadeIn > 0 && local < fadeIn) gain *= clamp(local / fadeIn, 0, 1);
+  if (fadeOut > 0 && local > len - fadeOut) gain *= clamp((len - local) / fadeOut, 0, 1);
+  return Math.max(0, gain);
 };
 
 /* ---------- PLAYER (timeline saati) ---------- */
@@ -486,6 +578,10 @@ const syncMedia = (force = false) => {
     src.video.style.visibility = showVideo ? 'visible' : 'hidden';
     syncElement(src.video, showVideo ? videoClip : null, force);
     syncElement(src.audio, playAudio ? audioClip : null, force);
+    if (playAudio && src.gain) {
+      // küçük bir yumuşatmayla (15ms) yeni kazanca geç: cızırtı olmasın
+      src.gain.gain.setTargetAtTime(gainAt(audioClip, timeline.time), getAudioCtx().currentTime, 0.015);
+    }
   });
 };
 
@@ -503,6 +599,7 @@ const play = () => {
   }
   timeline.playing = true;
   timeline.lastTick = performance.now();
+  getAudioCtx().resume(); // tarayıcı sesi ilk kullanıcı hareketine kadar askıda tutar
   syncMedia(true);
   document.querySelector('#playBtn').textContent = 'PAUSE';
 };
@@ -584,6 +681,7 @@ const clearProject = () => {
   sources.forEach((src) => {
     src.video.remove();
     src.audio.remove();
+    if (src.gain) src.gain.disconnect(); // ses düğümü bağlantısını kopar
     URL.revokeObjectURL(src.url);
   });
   sources = [];
@@ -675,13 +773,86 @@ const makeClipEl = (clip, label, extraClass) => {
   el.classList.toggle('selected', clip.id === selectedId);
   el.style.left = clip.start * timeline.pps + 'px';
   el.style.width = (clip.end - clip.start) * timeline.pps + 'px';
-  el.textContent = label || ' ';
-  el.innerHTML += '<div class="clip-handle clip-handle-left"></div><div class="clip-handle clip-handle-right"></div>';
+  el.innerHTML = '<span class="clip-label"></span><div class="clip-handle clip-handle-left"></div><div class="clip-handle clip-handle-right"></div>';
+  el.querySelector('.clip-label').textContent = label || ' ';
 
   // klibe tıklamak timeline'da "zıplama" yapmasın
   el.addEventListener('click', (e) => e.stopPropagation());
   el.addEventListener('mousedown', (e) => onClipMouseDown(e, clip));
   return el;
+};
+
+/* --- KLİP İÇİ GÖRSELLER: video karesi şeridi ve ses dalgası --- */
+
+const CLIP_CANVAS_H = 30;      // klibin iç yüksekliği (px)
+const MAX_CANVAS_W = 8000;     // çok geniş kliplerde canvas'ı sınırla (CSS ile esnetilir)
+const clipCanvasCache = new Map(); // aynı klip aynı zoom'da tekrar çizilmesin
+
+// Video: klibin içine kaynaktan alınmış küçük kareler diz
+const drawThumbStrip = (canvas, clip, src, cssW) => {
+  const ctx = canvas.getContext('2d');
+  const { interval, images } = src.thumbs;
+  const first = images[0];
+  const H = canvas.height;
+  const scaleX = canvas.width / cssW; // canvas pikseli / ekran pikseli
+  const tileCss = Math.max(8, (H * first.width) / first.height); // karenin ekrandaki genişliği
+  for (let xCss = 0; xCss < cssW; xCss += tileCss) {
+    const time = clip.in + (xCss + tileCss / 2) / timeline.pps; // bu karenin videodaki anı
+    const image = images[clamp(Math.round(time / interval), 0, images.length - 1)];
+    ctx.drawImage(image, Math.round(xCss * scaleX), 0, Math.ceil(tileCss * scaleX), H);
+  }
+};
+
+// Ses: her sütunda o aralıktaki en yüksek ses kadar bir çubuk, üstüne ses seviyesi/fade çizgisi
+const drawWaveform = (canvas, clip, src, cssW) => {
+  const ctx = canvas.getContext('2d');
+  const { peaks, perSecond, max } = src.peaks;
+  const W = canvas.width;
+  const H = canvas.height;
+  const cssPerPx = cssW / W;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+  for (let x = 0; x < W; x++) {
+    const t0 = clip.in + (x * cssPerPx) / timeline.pps;
+    const t1 = clip.in + ((x + 1) * cssPerPx) / timeline.pps;
+    let peak = 0;
+    for (let i = Math.floor(t0 * perSecond); i <= Math.ceil(t1 * perSecond) && i < peaks.length; i++) {
+      if (peaks[i] > peak) peak = peaks[i];
+    }
+    const gain = gainAt(clip, clip.start + (x * cssPerPx) / timeline.pps);
+    const h = Math.min(1, (peak / max) * gain) * H * 0.9; // en yüksek ses klibin boyunu doldursun
+    ctx.fillRect(x, Math.round((H - h) / 2), 1, Math.max(1, Math.round(h)));
+  }
+  // ses seviyesi / fade çizgisi (beyaz): %100 = üst kenara yakın, fade'lerde eğimli
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = 0; x <= W; x += 2) {
+    const gain = Math.min(2, gainAt(clip, clip.start + (x * cssPerPx) / timeline.pps));
+    const y = H - 2 - (gain / 2) * (H - 4); // 0..%200 -> alt..üst
+    if (x === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+};
+
+// Klibin canvas'ını önbellekten al ya da çiz. Sadece kaydırınca (start değişince) yeniden çizmeye gerek yok.
+const getClipCanvas = (clip, src) => {
+  const cssW = Math.max(1, (clip.end - clip.start) * timeline.pps - 6); // kenarlıklar hariç
+  const props = audioProps(clip);
+  const key = [clip.id, clip.type, timeline.pps.toFixed(3), clip.in, clip.end - clip.start,
+    props.volume, props.fadeIn, props.fadeOut, !!src.thumbs, !!src.peaks].join('|');
+  if (clipCanvasCache.has(key)) {
+    return clipCanvasCache.get(key);
+  }
+  const canvas = document.createElement('canvas');
+  canvas.classList.add('clip-canvas');
+  canvas.width = Math.min(MAX_CANVAS_W, Math.ceil(cssW));
+  canvas.height = CLIP_CANVAS_H;
+  if (clip.type === 'video') drawThumbStrip(canvas, clip, src, cssW);
+  else drawWaveform(canvas, clip, src, cssW);
+  if (clipCanvasCache.size > 300) clipCanvasCache.clear();
+  clipCanvasCache.set(key, canvas);
+  return canvas;
 };
 
 const buildMediaTrack = (type) => {
@@ -690,10 +861,44 @@ const buildMediaTrack = (type) => {
   mediaClips
     .filter((clip) => clip.type === type)
     .forEach((clip) => {
-      const name = (getSource(clip.sourceId) || {}).name || '?';
-      const label = type === 'video' ? name : 'AUDIO · ' + name;
-      track.appendChild(makeClipEl(clip, label, type === 'audio' ? 'clip-audio' : null));
+      const src = getSource(clip.sourceId) || {};
+      const name = src.name || '?';
+      const volume = audioProps(clip).volume;
+      const noAudio = type === 'audio' && src.peaks && !src.peaks.hasAudio;
+      let label = type === 'video' ? name : `AUDIO · ${name}${volume !== 100 ? `  ${volume}%` : ''}`;
+      if (noAudio) label = `NO AUDIO · ${name}`;
+      const el = makeClipEl(clip, label, type === 'audio' ? 'clip-audio' : null);
+      el.classList.toggle('no-audio', !!noAudio);
+
+      // kareler / dalga hazırsa klibin içine çiz
+      const ready = type === 'video' ? src.thumbs && src.thumbs.images.length : src.peaks && src.peaks.hasAudio;
+      if (ready) {
+        el.classList.add('has-canvas');
+        el.prepend(getClipCanvas(clip, src));
+      }
+      track.appendChild(el);
     });
+};
+
+// Yeni bir videonun dalga formunu ve karelerini arka planda çıkar (hazır oldukça timeline güncellenir)
+const analyzeSource = async (src) => {
+  if (!src.path || !window.pixelEdit) {
+    return;
+  }
+  const peaks = await window.pixelEdit.getPeaks(src.path);
+  let max = 0;
+  peaks.peaks.forEach((p) => {
+    if (p > max) max = p;
+  });
+  src.peaks = { ...peaks, max: max || 1 };
+  buildTracks();
+
+  const thumbs = await window.pixelEdit.getThumbnails(src.path, src.duration);
+  const images = await Promise.all(
+    thumbs.frames.map((bytes) => createImageBitmap(new Blob([bytes], { type: 'image/jpeg' })))
+  );
+  src.thumbs = { interval: thumbs.interval, images };
+  buildTracks();
 };
 
 const buildTextTrack = () => {
@@ -769,6 +974,10 @@ const splitClip = (clip, t) => {
   } else {
     // sağ parça, kaynağın da ileri bir noktasından başlar
     right.in = clip.in + (t - clip.start);
+    if (clip.type === 'audio') {
+      right.fadeIn = 0;  // fade in baştaki parçada kalır
+      clip.fadeOut = 0;  // fade out sondaki parçaya geçer
+    }
     mediaClips.push(right);
   }
   clip.end = t;
@@ -869,6 +1078,53 @@ const showInsertMarker = (track, insert) => {
   track.appendChild(marker);
 };
 
+/* --- SNAP (mıknatıs) --- */
+
+const SNAP_PX = 10; // ekranda bu kadar pikselden yakınsa yapış (zoom'dan bağımsız aynı his)
+
+// Yapışılabilecek noktalar: 0, playhead, diğer bütün kliplerin başı ve sonu
+const getSnapPoints = (exclude) => {
+  const points = [0, timeline.time];
+  [...mediaClips, ...textClips].forEach((c) => {
+    if (c !== exclude) points.push(c.start, c.end);
+  });
+  return points;
+};
+
+// times: hareket eden şeyin kenarları (ör. [başı, sonu]). En yakın yapışmayı bul: { delta, at } ya da null
+const findSnap = (times, exclude) => {
+  if (!timeline.snap) {
+    return null;
+  }
+  const limit = SNAP_PX / timeline.pps;
+  let best = null;
+  getSnapPoints(exclude).forEach((point) => {
+    times.forEach((t) => {
+      const delta = point - t;
+      if (Math.abs(delta) <= limit && (!best || Math.abs(delta) < Math.abs(best.delta))) {
+        best = { delta, at: point };
+      }
+    });
+  });
+  return best;
+};
+
+// yapışınca o noktada ince bir çizgi göster
+const showSnapLine = (time) => {
+  const line = document.querySelector('#snapLine');
+  line.hidden = time == null;
+  if (time != null) {
+    line.style.left = time * timeline.pps + 'px';
+  }
+};
+
+const setSnap = (on) => {
+  timeline.snap = on;
+  document.querySelector('#snapBtn').classList.toggle('active', on);
+  localStorage.setItem('pixelEditSnap', on ? '1' : '0');
+  setStatus(on ? 'SNAP ON' : 'SNAP OFF');
+};
+
 // Klip üzerinde mouse: CUT aracıyla böl, SELECT aracıyla kaydır / kenarından kısalt-uzat
 const onClipMouseDown = (e, clip) => {
   e.preventDefault();
@@ -917,13 +1173,26 @@ const onClipMouseDown = (e, clip) => {
 
   const onMove = (moveEvent) => {
     const dt = (moveEvent.clientX - startX) / timeline.pps;
+    let snapAt = null;
 
     if (mode === 'move') {
-      // serbestçe kaydır (diğer kliplerin üstünden geçebilir)
-      clip.start = Math.max(0, orig.start + dt);
+      // serbestçe kaydır (diğer kliplerin üstünden geçebilir); başı ya da sonu yakın bir kenara yapışır
+      let start = orig.start + dt;
+      const snap = findSnap([start, start + len], clip);
+      if (snap) {
+        start += snap.delta;
+        snapAt = snap.at;
+      }
+      clip.start = Math.max(0, start);
       clip.end = clip.start + len;
     } else if (mode === 'left') {
-      let start = clamp(orig.start + dt, minStart, orig.end - MIN_CLIP_LEN);
+      let raw = orig.start + dt;
+      const snap = findSnap([raw], clip);
+      if (snap) {
+        raw += snap.delta;
+        snapAt = snap.at;
+      }
+      let start = clamp(raw, minStart, orig.end - MIN_CLIP_LEN);
       if (isMedia) {
         // kaynağın başından öncesi yok
         start = Math.max(start, orig.start - orig.in);
@@ -931,13 +1200,22 @@ const onClipMouseDown = (e, clip) => {
       }
       clip.start = start;
     } else {
-      let end = clamp(orig.end + dt, orig.start + MIN_CLIP_LEN, maxEnd);
+      let raw = orig.end + dt;
+      const snap = findSnap([raw], clip);
+      if (snap) {
+        raw += snap.delta;
+        snapAt = snap.at;
+      }
+      let end = clamp(raw, orig.start + MIN_CLIP_LEN, maxEnd);
       if (isMedia) {
         // kaynağın sonundan sonrası yok
         end = Math.min(end, orig.start + (sourceDuration - orig.in));
       }
       clip.end = end;
     }
+    // sınırlar yüzünden yapışma gerçekleşmediyse çizgiyi gösterme
+    const edges = [clip.start, clip.end];
+    showSnapLine(snapAt != null && edges.some((e) => Math.abs(e - snapAt) < 1e-6) ? snapAt : null);
     buildTracks();
     if (mode === 'move' && isMedia) {
       // sürüklenen klip en üstte görünsün, girecek yer çizgiyle gösterilsin
@@ -953,6 +1231,7 @@ const onClipMouseDown = (e, clip) => {
   const onUp = () => {
     document.removeEventListener('mousemove', onMove);
     document.removeEventListener('mouseup', onUp);
+    showSnapLine(null);
     if (insert) {
       applyRearrange(clip, orig, insert);
       setStatus('CLIP MOVED');
@@ -1060,6 +1339,10 @@ const initTimeline = () => {
     btn.addEventListener('click', () => setTool(btn.dataset.tool));
   });
 
+  document.querySelector('#snapBtn').addEventListener('click', () => setSnap(!timeline.snap));
+  timeline.snap = localStorage.getItem('pixelEditSnap') !== '0'; // varsayılan: açık
+  document.querySelector('#snapBtn').classList.toggle('active', timeline.snap);
+
   // MEDYA PANELİNDEN SÜRÜKLE-BIRAK:
   // bir video klibinin üstüne bırakırsan önüne/arkasına girer, boşluğa bırakırsan tam oraya yerleşir
   const MEDIA_TYPE = 'application/x-pixel-source';
@@ -1067,7 +1350,8 @@ const initTimeline = () => {
     const t = Math.max(0, xToTime(clientX));
     const under = mediaClips.find((c) => c.type === 'video' && t >= c.start && t < c.end);
     if (!under) {
-      return t;
+      const snap = findSnap([t], null); // boşluğa bırakırken de kenarlara yapışsın
+      return snap ? snap.at : t;
     }
     return t < (under.start + under.end) / 2 ? under.start : under.end;
   };
@@ -1108,6 +1392,7 @@ const initTimeline = () => {
     if (e.key === 'v' || e.key === 'V') setTool('select');
     if (e.key === 'c' || e.key === 'C') setTool('cut');
     if (e.key === 's' || e.key === 'S') splitAtPlayhead();
+    if (e.key === 'n' || e.key === 'N') setSnap(!timeline.snap);
     if (e.key === '=' || e.key === '+') zoomBy(1.5);
     if (e.key === '-') zoomBy(1 / 1.5);
     if (e.key === '0') fitZoom();
@@ -1753,10 +2038,39 @@ const showTab = (name) => {
   });
 };
 
+// Seçili video/ses klibinin ayarları
+const fillMediaInspector = (clip) => {
+  const panel = document.querySelector('#mediaProps');
+  panel.hidden = !clip;
+  if (!clip) {
+    return;
+  }
+  const src = getSource(clip.sourceId);
+  const isAudio = clip.type === 'audio';
+  panel.querySelector('#mediaTitle').textContent = `${isAudio ? 'AUDIO' : 'VIDEO'} · ${src ? src.name : '?'}`;
+  panel.querySelector('#mediaInfo').textContent =
+    `Length ${(clip.end - clip.start).toFixed(1)}s  ·  from ${clip.in.toFixed(1)}s of the video`;
+  panel.querySelector('#audioControls').hidden = !isAudio;
+  panel.querySelector('#videoHint').hidden = isAudio;
+  if (!isAudio) {
+    return;
+  }
+  const props = audioProps(clip);
+  panel.querySelectorAll('[data-mprop]').forEach((input) => {
+    input.value = props[input.dataset.mprop];
+    input.max = input.dataset.mprop === 'volume' ? 200 : Math.min(5, clip.end - clip.start).toFixed(1);
+  });
+  panel.querySelector('[data-mlabel="volume"]').textContent = props.volume + '%';
+  panel.querySelector('[data-mlabel="fadeIn"]').textContent = props.fadeIn.toFixed(1) + 's';
+  panel.querySelector('[data-mlabel="fadeOut"]').textContent = props.fadeOut.toFixed(1) + 's';
+};
+
 const fillInspector = () => {
   const clip = getSelected();
+  const media = mediaClips.find((c) => c.id === selectedId) || null;
   document.querySelector('#textProps').hidden = !clip;
-  document.querySelector('#textEmpty').hidden = !!clip;
+  document.querySelector('#textEmpty').hidden = !!clip || !!media;
+  fillMediaInspector(media);
   if (!clip) {
     return;
   }
@@ -1830,6 +2144,27 @@ const addText = () => {
 };
 
 let propBefore = null; // inspector'da süren düzenlemenin "önceki" hali
+
+// Ses klibi ayarı değişince (ses seviyesi / fade)
+const onMediaPropInput = (input) => {
+  const clip = mediaClips.find((c) => c.id === selectedId);
+  if (!clip) {
+    return;
+  }
+  const len = clip.end - clip.start;
+  let value = parseFloat(input.value);
+  if (Number.isNaN(value)) {
+    return;
+  }
+  if (input.dataset.mprop !== 'volume') {
+    value = clamp(value, 0, len); // fade klipten uzun olamaz
+  }
+  clip[input.dataset.mprop] = value;
+  fillInspector();
+  buildTracks();
+  syncMedia();
+  updateProjectState();
+};
 
 const NUMBER_PROPS = ['size', 'pixelate', 'outlineW', 'start', 'end', 'inDur', 'outDur', 'loopSpeed', 'loopStrength'];
 
@@ -1983,6 +2318,20 @@ const initText = () => {
     }
   });
 
+  // ses klibi ayarları (tek geri alma adımı: kaydırırken fotoğraf, bırakınca kaydet)
+  document.querySelectorAll('[data-mprop]').forEach((input) => {
+    input.addEventListener('input', () => {
+      if (!propBefore) propBefore = takeSnapshot();
+      onMediaPropInput(input);
+    });
+    input.addEventListener('change', () => {
+      if (propBefore) {
+        pushHistory(propBefore);
+        propBefore = null;
+      }
+    });
+  });
+
   // efekt seçeneklerini listelerden doldur
   const lists = { in: EFFECTS_IN, out: EFFECTS_OUT, loop: EFFECTS_LOOP };
   document.querySelectorAll('[data-options]').forEach((select) => {
@@ -2117,7 +2466,10 @@ const runExport = async (outPath) => {
   const byTime = (a, b) => a.start - b.start;
   // sadece timeline'da kullanılan videolar FFmpeg'e girdi olarak verilir
   const used = new Set(mediaClips.map((c) => c.sourceId));
-  const pick = ({ sourceId, start, end, in: inPoint }) => ({ sourceId, start, end, in: inPoint });
+  const pick = (clip) => {
+    const { volume, fadeIn, fadeOut } = audioProps(clip);
+    return { sourceId: clip.sourceId, start: clip.start, end: clip.end, in: clip.in, volume, fadeIn, fadeOut };
+  };
   const job = {
     sources: sources.filter((src) => used.has(src.id)).map(({ id, path }) => ({ id, path })),
     outPath,
@@ -2157,11 +2509,11 @@ const startExport = async () => {
     setStatus('IMPORT A VIDEO FIRST');
     return;
   }
-  if (sources.some((src) => !src.path)) {
+  if (sources.some((src) => !src.removed && !src.path)) {
     setStatus('CANNOT FIND A SOURCE FILE ON DISK');
     return;
   }
-  const baseName = projectPath ? getProjectName() : sources[0].name.replace(/\.[^.]+$/, '');
+  const baseName = projectPath ? getProjectName() : (sources.find((src) => !src.removed) || sources[0]).name.replace(/\.[^.]+$/, '');
   const outPath = await window.pixelEdit.chooseExportPath(baseName + '_pixel.mp4');
   if (outPath) {
     runExport(outPath);
@@ -2222,7 +2574,7 @@ const buildProjectData = () => {
     version: PROJECT_VERSION,
     savedAt: new Date().toISOString(),
     resolution: { width: project.width, height: project.height },
-    sources: sources.map(({ id, name, path }) => ({ id, name, path })),
+    sources: sources.filter((src) => !src.removed).map(({ id, name, path }) => ({ id, name, path })),
     mediaClips: clips.media,
     textClips: clips.text,
     nextId,
@@ -2235,11 +2587,11 @@ const saveProject = async (saveAs = false) => {
     setStatus('NOTHING TO SAVE');
     return false;
   }
-  if (sources.some((src) => !src.path)) {
+  if (sources.some((src) => !src.removed && !src.path)) {
     setStatus('CANNOT FIND A SOURCE FILE ON DISK');
     return false;
   }
-  const baseName = projectPath ? getProjectName() : sources[0].name.replace(/\.[^.]+$/, '');
+  const baseName = projectPath ? getProjectName() : (sources.find((src) => !src.removed) || sources[0]).name.replace(/\.[^.]+$/, '');
   const result = await window.pixelEdit.saveProject({
     filePath: saveAs ? null : projectPath || null,
     defaultName: baseName + '.pxe',
@@ -2296,7 +2648,10 @@ const openProject = async (filePath) => {
     alert(error.message);
     return;
   }
-  sources.forEach(createMediaItem);
+  sources.forEach((src) => {
+    createMediaItem(src);
+    analyzeSource(src);
+  });
   nextSourceId = Math.max(1, ...sources.map((src) => src.id + 1));
 
   const res = data.resolution || { width: sources[0].width, height: sources[0].height };
@@ -2465,44 +2820,229 @@ const initStartScreen = () => {
   showStartScreen(); // uygulama açılınca
 };
 
-/* --- FILE menüsü --- */
+/* --- MENÜLER (FILE, proje boyutu ve diğerleri) --- */
+
+/*
+  data-menu="menuId" olan bir butona tıklayınca o id'li .dropdown açılır.
+  Menü maddeleri data-action (ve istersen data-value) taşır; tıklanınca MENU_ACTIONS'taki fonksiyon çalışır.
+*/
+const MENU_ACTIONS = {
+  recent: showStartScreen,
+  new: newProject,
+  open: () => openProject(),
+  save: () => saveProject(false),
+  saveas: () => saveProject(true),
+  export: () => startExport(),
+  size: (value) => changeResolution(value),
+  // EDIT
+  undo: () => undo(),
+  redo: () => redo(),
+  split: () => splitAtPlayhead(),
+  delete: () => deleteSelected(),
+  tool: (value) => setTool(value),
+  snap: () => setSnap(!timeline.snap),
+  // VIEW
+  zoomIn: () => zoomBy(1.5),
+  zoomOut: () => zoomBy(1 / 1.5),
+  zoomFit: () => fitZoom(),
+  projectSize: () => openMenu(document.querySelector('#videoInfo')),
+  theme: () => showTab('theme'),
+  resetLayout: () => {
+    resetPanelSizes();
+    resetPanelOrder();
+    setStatus('PANEL LAYOUT RESET');
+  },
+  // HELP
+  shortcuts: () => showHelp('shortcuts'),
+  about: () => showHelp('about')
+};
+
+// Açılmadan hemen önce içeriği hazırlanan menüler
+const MENU_OPENERS = {
+  sizeMenu: () => renderSizeMenu(),
+  // EDIT menüsü açılırken: yapılamayacak şeyler soluk, snap durumu yazsın
+  editMenu: () => {
+    const menu = document.querySelector('#editMenu');
+    menu.querySelector('[data-action="undo"]').disabled = !undoStack.length;
+    menu.querySelector('[data-action="redo"]').disabled = !redoStack.length;
+    menu.querySelector('[data-action="delete"]').disabled = !findClip(selectedId);
+    menu.querySelector('[data-action="split"]').disabled = !isReady();
+    menu.querySelector('[data-action="snap"] b').textContent = `Snap: ${timeline.snap ? 'ON' : 'OFF'}`;
+    menu.querySelectorAll('[data-action="tool"]').forEach((item) => {
+      item.classList.toggle('current', item.dataset.value === timeline.tool);
+    });
+  }
+};
+
+/* --- HELP penceresi: kısayollar / hakkında --- */
+
+const SHORTCUTS = [
+  ['PLAYBACK', [['Space', 'Play / pause']]],
+  ['EDIT', [
+    ['Cmd + Z', 'Undo'], ['Shift + Cmd + Z', 'Redo'], ['S', 'Split at playhead'],
+    ['Delete', 'Delete selected clip'], ['V', 'Select tool'], ['C', 'Cut tool'], ['N', 'Snap on / off']
+  ]],
+  ['TIMELINE', [
+    ['=  /  -', 'Zoom in / out'], ['0', 'Fit timeline'], ['Pinch or Cmd + scroll', 'Zoom at the mouse'],
+    ['Drag a video from MEDIA', 'Add it to the timeline']
+  ]],
+  ['PROJECT', [
+    ['Cmd + N', 'New project'], ['Cmd + O', 'Open project'], ['Cmd + S', 'Save'],
+    ['Shift + Cmd + S', 'Save as'], ['Cmd + E', 'Export video']
+  ]],
+  ['PANELS', [
+    ['Drag a panel edge', 'Resize (double-click resets)'], ['Drag a panel title', 'Move (double-click resets)']
+  ]],
+  ['HELP', [['?', 'This list'], ['Esc', 'Close windows and menus']]]
+];
+
+const showHelp = (page) => {
+  const body = document.querySelector('#helpBody');
+  body.innerHTML = '';
+  if (page === 'shortcuts') {
+    document.querySelector('#helpTitle').textContent = 'KEYBOARD SHORTCUTS';
+    SHORTCUTS.forEach(([group, rows]) => {
+      const title = document.createElement('p');
+      title.classList.add('section-title');
+      title.textContent = group;
+      body.appendChild(title);
+      rows.forEach(([keys, what]) => {
+        const row = document.createElement('div');
+        row.classList.add('shortcut-row');
+        row.innerHTML = '<kbd></kbd><span></span>';
+        row.querySelector('kbd').textContent = keys;
+        row.querySelector('span').textContent = what;
+        body.appendChild(row);
+      });
+    });
+  } else {
+    document.querySelector('#helpTitle').textContent = 'ABOUT';
+    body.innerHTML = `
+      <div class="about-logo"><div class="logo-icon"></div><span>PIXEL EDIT</span></div>
+      <p>Version 0.1</p>
+      <p>A retro, pixel-styled video editor.<br>Pixelated text, effects, cuts and export.</p>
+      <p class="hint">Built with Electron and FFmpeg.</p>
+    `;
+  }
+  document.querySelector('#helpModal').hidden = false;
+};
+
+const hideHelp = () => {
+  document.querySelector('#helpModal').hidden = true;
+};
+
+const initHelp = () => {
+  document.querySelector('#helpClose').addEventListener('click', hideHelp);
+  // pencerenin dışına (karartılmış alana) tıklayınca kapan
+  document.querySelector('#helpModal').addEventListener('mousedown', (e) => {
+    if (e.target.id === 'helpModal') hideHelp();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') hideHelp();
+    if (e.key === '?' && !isTyping(e.target) && !isModalOpen()) showHelp('shortcuts');
+  });
+};
+
+const closeMenus = () => {
+  document.querySelectorAll('.dropdown').forEach((menu) => {
+    menu.hidden = true;
+  });
+  document.querySelectorAll('[data-menu]').forEach((button) => button.classList.remove('open'));
+};
+
+const openMenu = (button) => {
+  closeMenus();
+  const id = button.dataset.menu;
+  if (MENU_OPENERS[id]) MENU_OPENERS[id]();
+  document.querySelector('#' + id).hidden = false;
+  button.classList.add('open');
+};
 
 const initMenus = () => {
-  const button = document.querySelector('#fileMenuBtn');
-  const menu = document.querySelector('#fileMenu');
-  const close = () => {
-    menu.hidden = true;
-    button.classList.remove('open');
-  };
-
-  button.addEventListener('click', (e) => {
-    e.stopPropagation();
-    menu.hidden = !menu.hidden;
-    button.classList.toggle('open', !menu.hidden);
+  document.querySelectorAll('[data-menu]').forEach((button) => {
+    button.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const isOpen = !document.querySelector('#' + button.dataset.menu).hidden;
+      if (isOpen) closeMenus();
+      else openMenu(button);
+    });
+    // menü çubuğunda bir menü açıkken diğerinin üstüne gelince o açılsın
+    button.addEventListener('mouseenter', () => {
+      const anotherOpen = document.querySelector('.menu-btn.open');
+      if (button.classList.contains('menu-btn') && anotherOpen && anotherOpen !== button) openMenu(button);
+    });
   });
 
-  const actions = {
-    recent: showStartScreen,
-    new: newProject,
-    open: () => openProject(),
-    save: () => saveProject(false),
-    saveas: () => saveProject(true),
-    export: startExport
-  };
-  menu.querySelectorAll('[data-action]').forEach((item) => {
-    item.addEventListener('click', () => {
-      close();
-      actions[item.dataset.action]();
-    });
+  // menü maddeleri (sonradan eklenenler dahil) tek yerden dinlenir
+  document.addEventListener('click', (e) => {
+    const item = e.target.closest('.dropdown [data-action]');
+    if (!item || item.disabled) return;
+    closeMenus();
+    MENU_ACTIONS[item.dataset.action](item.dataset.value);
   });
 
   // menünün dışına tıklayınca ya da Esc'ye basınca kapan
   document.addEventListener('mousedown', (e) => {
-    if (!menu.hidden && !e.target.closest('.menu-wrap')) close();
+    if (!e.target.closest('.menu-wrap')) closeMenus();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape') closeMenus();
   });
+};
+
+/* --- PROJE BOYUTU --- */
+
+const SIZE_PRESETS = [
+  ['1920x1080', '16:9 LANDSCAPE'],
+  ['1080x1920', '9:16 VERTICAL'],
+  ['1080x1080', '1:1 SQUARE'],
+  ['1080x1350', '4:5 PORTRAIT'],
+  ['1440x1080', '4:3 CLASSIC']
+];
+
+const renderSizeMenu = () => {
+  const menu = document.querySelector('#sizeMenu');
+  menu.innerHTML = '';
+  if (!isReady()) {
+    menu.innerHTML = '<p class="dropdown-note">Import a video first.</p>';
+    return;
+  }
+  const first = sources.find((src) => !src.removed);
+  const current = `${project.width}x${project.height}`;
+  const options = [...(first ? [[`${first.width}x${first.height}`, 'MATCH FIRST VIDEO']] : []), ...SIZE_PRESETS];
+  options.forEach(([value, label]) => {
+    const item = document.createElement('button');
+    item.classList.add('dropdown-item');
+    item.classList.toggle('current', value === current);
+    item.dataset.action = 'size';
+    item.dataset.value = value;
+    item.innerHTML = '<b></b><span></span>';
+    item.querySelector('b').textContent = (value === current ? '> ' : '') + label;
+    item.querySelector('span').textContent = value.replace('x', ' x ');
+    menu.appendChild(item);
+  });
+};
+
+// Proje boyutunu değiştir. Yazılar yeni boyuta orantılı küçülür/büyür (kısa kenara göre).
+const changeResolution = (value) => {
+  const [width, height] = value.split('x').map(Number);
+  if (!isReady() || (width === project.width && height === project.height)) {
+    return;
+  }
+  const factor = Math.min(width, height) / Math.min(project.width, project.height);
+  record(() => {
+    project.width = width;
+    project.height = height;
+    textClips.forEach((clip) => {
+      clip.size = clamp(Math.round(clip.size * factor), 8, 600);
+      clip.sprite = null;
+    });
+  });
+  setResolution(width, height);
+  spriteCache.clear();
+  buildTracks();
+  fillInspector();
+  setStatus(`PROJECT SIZE: ${width}x${height}`);
 };
 
 /* ---------- LAYOUT (PANEL RESIZE) ---------- */
@@ -2551,9 +3091,18 @@ const applyLayout = (layout) => {
   });
 };
 
+// VIEW > Reset Panel Layout bunları çağırır (init fonksiyonları içinde doldurulur)
+let resetPanelSizes = () => {};
+let resetPanelOrder = () => {};
+
 const initResize = () => {
   const layout = loadLayout();
   applyLayout(layout);
+  resetPanelSizes = () => {
+    Object.assign(layout, defaultLayout);
+    applyLayout(layout);
+    saveLayout(layout);
+  };
 
   document.querySelectorAll('.resizer').forEach((handle) => {
     const cssVar = handle.dataset.var;
@@ -2642,6 +3191,11 @@ const applyPanelOrder = (order) => {
 const initPanels = () => {
   let order = loadPanelOrder();
   applyPanelOrder(order);
+  resetPanelOrder = () => {
+    order = [...defaultPanelOrder];
+    applyPanelOrder(order);
+    localStorage.removeItem('pixelEditPanels');
+  };
 
   document.querySelectorAll('[data-panel]').forEach((panel) => {
     const header = panel.querySelector('.panel-header');
@@ -2744,6 +3298,7 @@ const init = () => {
   initHistory();
   initProject();
   initMenus();
+  initHelp();
   initStartScreen();
 };
 

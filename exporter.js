@@ -52,6 +52,18 @@ const probeSource = async (sourcePath) => {
   - Ses: timeline boyunca sessizlik. Her ses klibi kesilip (atrim) yerine geciktirilerek (adelay)
     sessizlikle karıştırılıyor (amix).
 */
+// Ses klibinin seviyesi ve fade'leri: volume=1.5 (= %150), afade=t=in (başta), afade=t=out (sonda)
+const audioAdjust = (clip, len) => {
+  let chain = '';
+  if (clip.volume != null && clip.volume !== 100) chain += `volume=${(clip.volume / 100).toFixed(3)},`;
+  if (clip.fadeIn > 0) chain += `afade=t=in:st=0:d=${num(Math.min(clip.fadeIn, len))},`;
+  if (clip.fadeOut > 0) {
+    const d = Math.min(clip.fadeOut, len);
+    chain += `afade=t=out:st=${num(len - d)}:d=${num(d)},`;
+  }
+  return chain;
+};
+
 const buildFilters = (job, probes) => {
   const { width: W, height: H, duration: D } = job;
   const filters = [];
@@ -99,6 +111,7 @@ const buildFilters = (job, probes) => {
     const delayMs = Math.round(clip.start * 1000);
     filters.push(
       `[${inputOf.get(clip.sourceId)}:a]atrim=start=${num(clip.in)}:end=${num(clip.in + len)},asetpts=PTS-STARTPTS,` +
+        audioAdjust(clip, len) +
         `aresample=48000,aformat=channel_layouts=stereo,adelay=${delayMs}:all=1[a${i}]`
     );
     audioLabels.push(`[a${i}]`);

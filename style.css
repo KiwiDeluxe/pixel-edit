@@ -195,6 +195,36 @@ h2 {
   opacity: 0.8;
 }
 
+/* sağa hizalı açılır menü (ekranın sağındaki butonlar için) */
+.dropdown-right {
+  left: auto;
+  right: 0;
+}
+
+.dropdown-item b {
+  font-weight: normal;
+}
+
+.dropdown-item.current {
+  color: var(--accent2);
+}
+
+.dropdown-note {
+  margin: 6px 10px;
+  opacity: 0.6;
+}
+
+/* önizlemedeki boyut etiketi tıklanabilir */
+.tag-btn {
+  font-family: 'VT323', monospace;
+  cursor: pointer;
+}
+
+.tag-btn:hover,
+.tag-btn.open {
+  border-color: var(--accent2);
+}
+
 .dropdown-sep {
   height: 3px;
   margin: 4px 0;
@@ -289,6 +319,20 @@ h2 {
   image-rendering: pixelated;
 }
 
+.media-item[hidden] {
+  display: none;
+}
+
+.media-remove {
+  flex-shrink: 0;
+  min-width: 28px;
+}
+
+.media-remove:hover {
+  background: #e04040;
+  color: #000000;
+}
+
 .media-add {
   flex-shrink: 0;
   margin-left: auto;
@@ -316,6 +360,9 @@ h2 {
 }
 
 .media-meta {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: 15px;
   opacity: 0.6;
 }
@@ -656,6 +703,39 @@ h2 {
   background-image: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.25) 0 2px, transparent 2px 6px);
 }
 
+/* klibin içindeki kareler / dalga: kutuyu doldurur, tıklamaları engellemez */
+.clip-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+.clip-label {
+  position: relative; /* canvas'ın üstünde dursun */
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* görsel varken etiket küçük siyah kutuda, okunabilsin */
+.clip.has-canvas .clip-label {
+  padding: 0 4px;
+  color: #ffffff;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.clip-audio.has-canvas {
+  background-image: none;
+}
+
+/* sesi olmayan videonun ses klibi: soluk, çizgili */
+.clip-audio.no-audio {
+  opacity: 0.45;
+  background-image: repeating-linear-gradient(135deg, rgba(0, 0, 0, 0.35) 0 4px, transparent 4px 10px);
+}
+
 /* yazı klipleri: sürüklenebilir, kenarlarından kısaltılabilir */
 .clip-text.selected {
   outline-color: var(--accent);
@@ -696,6 +776,24 @@ body.tool-cut .clip-handle {
   z-index: 3;
   opacity: 0.75;
   cursor: grabbing;
+}
+
+#snapBtn.active {
+  background: var(--accent2);
+  color: #000000;
+}
+
+/* mıknatıs: yapışılan noktadaki çizgi */
+.snap-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  z-index: 5;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px #000000;
+  pointer-events: none;
 }
 
 /* "buraya girecek" çizgisi */
@@ -1010,6 +1108,62 @@ body.moving-panel * {
   padding: 20px 0;
   text-align: center;
   opacity: 0.5;
+}
+
+/* ---------- HELP ---------- */
+
+.help-modal {
+  width: 520px;
+}
+
+.help-body {
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.help-body .section-title {
+  margin-top: 14px;
+}
+
+.shortcut-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 3px 0;
+  border-bottom: 2px solid rgba(0, 0, 0, 0.3);
+}
+
+/* klavye tuşu görünümü */
+kbd {
+  padding: 0 6px;
+  font-family: 'VT323', monospace;
+  font-size: 17px;
+  color: var(--accent2);
+  background: rgba(0, 0, 0, 0.4);
+  border: 2px solid #000000;
+  box-shadow: 2px 2px 0 #000000;
+  white-space: nowrap;
+}
+
+.about-logo {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 16px;
+  color: var(--accent2);
+}
+
+/* yapılamayan menü maddesi */
+.dropdown-item:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.dropdown-item:disabled:hover {
+  color: var(--text);
+  background: none;
 }
 
 /* ---------- STATUS BAR ---------- */
