@@ -155,6 +155,35 @@
           <span>Loop</span>
           <select class="select-input" data-prop="loopEffect" data-options="loop"></select>
         </div>
+
+        <p class="section-title">EFFECT SETTINGS</p>
+        <div class="prop-row">
+          <span>Easing</span>
+          <select class="select-input" data-prop="fxEase">
+            <option value="smooth">SMOOTH</option>
+            <option value="linear">LINEAR</option>
+            <option value="bounce">BOUNCE</option>
+            <option value="stepped">STEPPED (RETRO)</option>
+          </select>
+        </div>
+        <div class="prop-row">
+          <span>Loop speed</span>
+          <span class="prop-value" data-label="loopSpeed"></span>
+        </div>
+        <input type="range" class="range-input" data-prop="loopSpeed" min="0.25" max="4" step="0.25">
+        <div class="prop-row">
+          <span>Loop strength</span>
+          <span class="prop-value" data-label="loopStrength"></span>
+        </div>
+        <input type="range" class="range-input" data-prop="loopStrength" min="0" max="200" step="10">
+        <label class="check-row">
+          <input type="checkbox" data-prop="pixelSnap">
+          <span>Pixel-snapped motion (retro steps)</span>
+        </label>
+        <label class="check-row">
+          <input type="checkbox" data-prop="typeCursor">
+          <span>Typewriter cursor</span>
+        </label>
         <button class="btn btn-full" id="previewTextBtn">&#9654; PLAY THIS TEXT</button>
 
         <p class="section-title">TIMING</p>

@@ -1147,16 +1147,18 @@ const renderTextSprite = (clip) => {
   const lines = clip.text.split('\n');
   const lineH = Math.ceil(fontPx * 1.2);
   const pad = clip.outlineW + 2;
-  // efektler: chars = harf harf ne çizilecek (null = gizli), wave = dalga fazı
-  const charMode = !!clip.chars || clip.wave != null;
-  const waveAmp = clip.wave != null ? Math.ceil(fontPx * 0.25) : 0;
+  // efektler: chars = harf harf ne çizilecek (null = gizli), wave = dalga fazı,
+  // colors = harf başına renk (rainbow), cursor = daktilo imleci
+  const charMode = !!clip.chars || clip.wave != null || !!clip.colors || !!clip.cursor;
+  const waveAmp = clip.wave != null ? Math.ceil(fontPx * 0.25 * (clip.waveAmp != null ? clip.waveAmp : 1)) : 0;
+  const cursorExtra = clip.cursor ? Math.ceil(fontPx * 0.7) : 0; // imlece yer (iki yana eşit, yazı kaymasın)
 
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
   ctx.font = font;
   const textW = Math.max(...lines.map((line) => ctx.measureText(line).width));
 
-  canvas.width = Math.max(1, Math.ceil(textW) + pad * 2);
+  canvas.width = Math.max(1, Math.ceil(textW) + pad * 2 + cursorExtra * 2);
   canvas.height = Math.max(1, lineH * lines.length + pad * 2 + waveAmp * 2);
 
   // canvas boyutu değişince ayarlar sıfırlanır, o yüzden tekrar veriyoruz
@@ -1165,17 +1167,19 @@ const renderTextSprite = (clip) => {
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'miter';
 
-  const drawPiece = (piece, x, y) => {
+  const drawPiece = (piece, x, y, color) => {
     if (clip.outlineW > 0) {
       ctx.lineWidth = clip.outlineW * 2;
       ctx.strokeStyle = clip.outline;
       ctx.strokeText(piece, x, y);
     }
-    ctx.fillStyle = clip.color;
+    ctx.fillStyle = color || clip.color;
     ctx.fillText(piece, x, y);
   };
 
-  let k = 0; // bütün metindeki harf sırası (chars dizisiyle aynı)
+  let k = 0; // bütün metindeki harf sırası (chars / colors dizileriyle aynı)
+  let cursorX = null; // imlecin yeri: en son görünen harfin hemen sağı
+  let cursorY = null;
   lines.forEach((line, i) => {
     const y = pad + waveAmp + lineH * i + lineH / 2;
     if (!charMode) {
@@ -1186,16 +1190,32 @@ const renderTextSprite = (clip) => {
     ctx.textAlign = 'left';
     const letters = Array.from(line);
     const x0 = (canvas.width - ctx.measureText(line).width) / 2;
+    if (cursorX === null) {
+      cursorX = x0;
+      cursorY = y;
+    }
     letters.forEach((letter, j) => {
-      const shown = clip.chars ? clip.chars[k] : letter;
+      const index = k;
       k++;
-      if (shown == null || shown === ' ') return;
+      const shown = clip.chars ? clip.chars[index] : letter;
+      if (shown == null) return;
       const x = x0 + ctx.measureText(letters.slice(0, j).join('')).width;
-      const dy = clip.wave != null ? Math.sin(clip.wave - k * 0.7) * waveAmp : 0;
-      drawPiece(shown, x, y + dy);
+      cursorX = x + ctx.measureText(letter).width;
+      cursorY = y;
+      if (shown === ' ') return;
+      const dy = clip.wave != null ? Math.sin(clip.wave - index * 0.7) * waveAmp : 0;
+      drawPiece(shown, x, y + dy, clip.colors ? clip.colors[index] : null);
     });
     k++; // satır sonu (\n)
   });
+
+  // DAKTİLO İMLECİ: son harfin yanında dolu bir blok
+  if (clip.cursor && cursorX !== null) {
+    const cw = Math.max(1, Math.round(fontPx * 0.5));
+    const ch = Math.max(1, Math.round(fontPx * 0.85));
+    ctx.fillStyle = clip.color;
+    ctx.fillRect(Math.round(cursorX + fontPx * 0.08), Math.round(cursorY - ch / 2), cw, ch);
+  }
 
   canvas.pixel = pixel;
   if (!clip.sharp) {
@@ -1211,6 +1231,10 @@ const renderTextSprite = (clip) => {
   for (let i = 0; i < d.length; i += 4) {
     if (d[i + 3] < 128) {
       d[i + 3] = 0;
+      continue;
+    }
+    if (clip.colors) {
+      d[i + 3] = 255; // harf başına renk varsa rengi koru, sadece kenarı keskinleştir
       continue;
     }
     const distFill = Math.abs(d[i] - fill[0]) + Math.abs(d[i + 1] - fill[1]) + Math.abs(d[i + 2] - fill[2]);
@@ -1250,12 +1274,14 @@ const getTextBox = (clip, video) => {
 const EFFECTS_IN = [
   ['none', 'NONE'], ['depixelate', 'DEPIXELATE'], ['fade', 'FADE IN'], ['typewriter', 'TYPEWRITER'],
   ['slide-left', 'SLIDE FROM LEFT'], ['slide-right', 'SLIDE FROM RIGHT'], ['slide-up', 'SLIDE FROM BOTTOM'],
-  ['slide-down', 'SLIDE FROM TOP'], ['pop', 'POP / ZOOM IN'], ['glitch', 'GLITCH IN'], ['scramble', 'SCRAMBLE (DECODE)']
+  ['slide-down', 'SLIDE FROM TOP'], ['pop', 'POP / ZOOM IN'], ['glitch', 'GLITCH IN'], ['scramble', 'SCRAMBLE (DECODE)'],
+  ['dissolve', 'DISSOLVE (PIXELS)']
 ];
 const EFFECTS_OUT = [
   ['none', 'NONE'], ['pixelate', 'PIXELATE OUT'], ['fade', 'FADE OUT'], ['untype', 'UNTYPE'],
   ['slide-left', 'SLIDE TO LEFT'], ['slide-right', 'SLIDE TO RIGHT'], ['slide-up', 'SLIDE UP'],
-  ['slide-down', 'SLIDE DOWN'], ['shrink', 'SHRINK / ZOOM OUT'], ['glitch', 'GLITCH OUT']
+  ['slide-down', 'SLIDE DOWN'], ['shrink', 'SHRINK / ZOOM OUT'], ['glitch', 'GLITCH OUT'],
+  ['dissolve', 'DISSOLVE (PIXELS)']
 ];
 const EFFECTS_LOOP = [
   ['none', 'NONE'], ['shake', 'SHAKE'], ['blink', 'BLINK'], ['float', 'BOUNCE / FLOAT'], ['wave', 'WAVE'],
@@ -1263,7 +1289,14 @@ const EFFECTS_LOOP = [
 ];
 
 // Eski projelerdeki yazılarda efekt alanları yok: varsayılanları doldur
-const EFFECT_DEFAULTS = { inEffect: 'none', inDur: 0.6, outEffect: 'none', outDur: 0.6, loopEffect: 'none' };
+const EFFECT_DEFAULTS = {
+  inEffect: 'none', inDur: 0.6, outEffect: 'none', outDur: 0.6, loopEffect: 'none',
+  fxEase: 'smooth',   // giriş/çıkış hareket eğrisi
+  loopSpeed: 1,       // sürekli efekt hızı (x)
+  loopStrength: 100,  // sürekli efekt şiddeti (%)
+  pixelSnap: true,    // hareket yazının piksel ızgarasına otursun (retro adımlı hareket)
+  typeCursor: true    // daktilo efektinde imleç bloğu
+};
 const withEffectDefaults = (clip) => ({ ...EFFECT_DEFAULTS, ...clip });
 
 // Her zaman aynı sonucu veren "rastgele" sayı (0-1): önizleme ve export aynı titremeyi görsün
@@ -1275,6 +1308,22 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
 const easeInCubic = (t) => t * t * t;
 const easeOutBack = (t) => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2); // hafif "zıplama"
+const easeOutBounce = (x) => {
+  const n = 7.5625;
+  const d = 2.75;
+  if (x < 1 / d) return n * x * x;
+  if (x < 2 / d) return n * (x - 1.5 / d) * (x - 1.5 / d) + 0.75;
+  if (x < 2.5 / d) return n * (x - 2.25 / d) * (x - 2.25 / d) + 0.9375;
+  return n * (x - 2.625 / d) * (x - 2.625 / d) + 0.984375;
+};
+
+// Giriş/çıkışın hareket eğrisi (p: 0 -> 1)
+const EASINGS = {
+  smooth: (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2), // yavaş başla, hızlan, yavaş bitir
+  linear: (p) => p,
+  bounce: easeOutBounce, // sona gelince zıplayarak oturur
+  stepped: (p) => Math.floor(p * 6) / 6 // retro: 6 kesik adım
+};
 
 const hslToHex = (h, s, l) => {
   const a = s * Math.min(l, 1 - l);
@@ -1302,56 +1351,72 @@ const getTransitionDurations = (clip) => {
 /*
   EFEKT MOTORU: yazının t anındaki "durumu".
   Önce sürekli efekt, sonra giriş, sonra çıkış bu durumu değiştirir.
-  p = efektin ilerlemesi (0 -> 1). Girişte 0 = başlangıç, çıkışta 1 = tamamen görünür, 0 = bitti.
+  qIn: girişin ilerlemesi (0 = başlangıç, 1 = yerine oturdu), qOut: çıkışın ilerlemesi (0 = başladı, 1 = bitti).
+  İkisi de seçilen hareket eğrisinden (easing) geçer.
 */
 const computeTextState = (clip, t) => {
   const { inDur, outDur } = getTransitionDurations(clip);
   const pIn = inDur ? clamp((t - clip.start) / inDur, 0, 1) : 1;
   const pOut = outDur ? clamp((clip.end - t) / outDur, 0, 1) : 1;
+  const curve = EASINGS[clip.fxEase] || EASINGS.smooth;
+  const qIn = curve(pIn);
+  const qOut = curve(1 - pOut);
   const local = t - clip.start;
+  const lt = local * (clip.loopSpeed || 1); // hız ayarlı loop zamanı
+  const k = (clip.loopStrength != null ? clip.loopStrength : 100) / 100; // loop şiddeti
   const W = project.width;
   const H = project.height;
   const S = clip.size;
   const st = {
-    alpha: 1, pixelate: clip.pixelate, dx: 0, dy: 0, scale: 1,
-    reveal: 1, scramble: 0, wave: null, color: clip.color, glitch: 0
+    alpha: 1, pixelate: clip.pixelate, dx: 0, dy: 0, scale: 1, reveal: 1, scramble: 0,
+    wave: null, waveAmp: 1, rainbow: null, color: clip.color, glitch: 0, dissolve: 1, cursor: false
   };
 
   // --- SÜREKLİ
   switch (clip.loopEffect) {
     case 'shake': {
-      const step = Math.floor(local * 20); // saniyede 20 kez yeni konum
-      st.dx += (hash(clip.id * 7 + step) - 0.5) * S * 0.08;
-      st.dy += (hash(clip.id * 11 + step) - 0.5) * S * 0.08;
+      const step = Math.floor(lt * 20); // saniyede 20 kez yeni konum
+      st.dx += (hash(clip.id * 7 + step) - 0.5) * S * 0.08 * k;
+      st.dy += (hash(clip.id * 11 + step) - 0.5) * S * 0.08 * k;
       break;
     }
     case 'blink':
-      if (local % 1 > 0.6) st.alpha = 0; // 0.6 sn görünür, 0.4 sn kapalı
+      if (lt % 1 > 0.6) st.alpha = 0; // 0.6 görünür, 0.4 kapalı (hıza göre)
       break;
     case 'float':
-      st.dy += Math.sin(local * Math.PI * 2 * 0.7) * S * 0.12;
+      st.dy += Math.sin(lt * Math.PI * 2 * 0.7) * S * 0.12 * k;
       break;
     case 'wave':
-      st.wave = local * Math.PI * 2 * 1.2;
+      st.wave = lt * Math.PI * 2 * 1.2;
+      st.waveAmp = k;
       break;
     case 'rainbow':
-      st.color = hslToHex(Math.round(((local * 90) % 360) / 10) * 10, 0.9, 0.6);
+      st.rainbow = (lt * 120) % 360; // her harf farklı renk, renkler kayar
       break;
     case 'pulse':
-      st.pixelate = clamp(clip.pixelate + Math.sin(local * Math.PI * 2 * 0.8) * 35, 0, 100);
+      st.pixelate = clamp(clip.pixelate + Math.sin(lt * Math.PI * 2 * 0.8) * 35 * k, 0, 100);
       break;
     case 'glitch':
       // ara ara kısa bozulma patlamaları
-      if (hash(clip.id * 13 + Math.floor(local * 10)) < 0.18) st.glitch = 0.8;
+      if (hash(clip.id * 13 + Math.floor(lt * 10)) < 0.18) st.glitch = 0.8 * k;
       break;
     default:
   }
 
+  // Kayma mesafeleri: yazı tam ekranın dışından gelsin / tam dışına çıksın
+  const box = getTextBox(clip, getRes());
+  const margin = S * 0.1;
+  const off = {
+    left: box.x + box.w + margin,
+    right: W - box.x + margin,
+    up: box.y + box.h + margin,
+    down: H - box.y + margin
+  };
   const slide = (dir, amount) => {
-    if (dir === 'left') st.dx -= amount * W * 0.6;
-    if (dir === 'right') st.dx += amount * W * 0.6;
-    if (dir === 'up') st.dy -= amount * H * 0.6;
-    if (dir === 'down') st.dy += amount * H * 0.6;
+    if (dir === 'left') st.dx -= off.left * amount;
+    if (dir === 'right') st.dx += off.right * amount;
+    if (dir === 'up') st.dy -= off.up * amount;
+    if (dir === 'down') st.dy += off.down * amount;
   };
   const flicker = (seed, amount) => {
     if (hash(seed) < amount * 0.6) st.alpha *= 0.25;
@@ -1359,62 +1424,56 @@ const computeTextState = (clip, t) => {
 
   // --- GİRİŞ
   if (pIn < 1) {
-    const e = easeOutCubic(pIn);
+    const rest = 1 - qIn; // girişin kalan kısmı
     switch (clip.inEffect) {
       case 'depixelate':
-        // "pixelate out"un aynası: uzun süre pikselli kalır, sonlara doğru netleşir
-        st.pixelate = lerp(st.pixelate, 100, easeOutCubic(1 - pIn));
+        st.pixelate = lerp(st.pixelate, 100, rest);
         st.alpha *= Math.min(1, pIn * 4);
         break;
-      case 'fade':
-        st.alpha *= pIn;
-        break;
+      case 'fade': st.alpha *= qIn; break;
+      case 'dissolve': st.dissolve = qIn; break;
       case 'typewriter':
-        st.reveal *= pIn;
+        st.reveal = pIn; // harfler eşit aralıkla gelsin
+        st.cursor = clip.typeCursor !== false;
         break;
-      case 'slide-left': slide('left', 1 - e); break;   // soldan gelir
-      case 'slide-right': slide('right', 1 - e); break;
-      case 'slide-up': slide('down', 1 - e); break;     // aşağıdan yukarı gelir
-      case 'slide-down': slide('up', 1 - e); break;     // yukarıdan aşağı gelir
+      case 'slide-left': slide('left', rest); break;   // soldan gelir
+      case 'slide-right': slide('right', rest); break;
+      case 'slide-up': slide('down', rest); break;     // aşağıdan yukarı gelir
+      case 'slide-down': slide('up', rest); break;     // yukarıdan aşağı gelir
       case 'pop':
-        st.scale *= Math.max(0, easeOutBack(pIn));
+        st.scale *= clip.fxEase === 'smooth' || !clip.fxEase ? Math.max(0, easeOutBack(pIn)) : qIn;
         st.alpha *= Math.min(1, pIn * 5);
         break;
       case 'glitch':
-        st.glitch = Math.max(st.glitch, 1 - pIn);
-        flicker(clip.id * 17 + Math.floor(local * 24), 1 - pIn);
+        st.glitch = Math.max(st.glitch, rest);
+        flicker(clip.id * 17 + Math.floor(local * 24), rest);
         break;
-      case 'scramble':
-        st.scramble = 1 - pIn;
-        break;
+      case 'scramble': st.scramble = rest; break;
       default:
     }
   }
 
   // --- ÇIKIŞ
   if (pOut < 1) {
-    const e = easeInCubic(1 - pOut);
     switch (clip.outEffect) {
       case 'pixelate':
-        st.pixelate = lerp(st.pixelate, 100, easeOutCubic(1 - pOut));
+        st.pixelate = lerp(st.pixelate, 100, qOut);
         st.alpha *= Math.min(1, pOut * 4);
         break;
-      case 'fade':
-        st.alpha *= pOut;
-        break;
+      case 'fade': st.alpha *= 1 - qOut; break;
+      case 'dissolve': st.dissolve = Math.min(st.dissolve, 1 - qOut); break;
       case 'untype':
         st.reveal *= pOut;
+        st.cursor = clip.typeCursor !== false;
         break;
-      case 'slide-left': slide('left', e); break;
-      case 'slide-right': slide('right', e); break;
-      case 'slide-up': slide('up', e); break;
-      case 'slide-down': slide('down', e); break;
-      case 'shrink':
-        st.scale *= easeOutCubic(pOut);
-        break;
+      case 'slide-left': slide('left', qOut); break;
+      case 'slide-right': slide('right', qOut); break;
+      case 'slide-up': slide('up', qOut); break;
+      case 'slide-down': slide('down', qOut); break;
+      case 'shrink': st.scale *= 1 - qOut; break;
       case 'glitch':
-        st.glitch = Math.max(st.glitch, 1 - pOut);
-        flicker(clip.id * 19 + Math.floor(local * 24), 1 - pOut);
+        st.glitch = Math.max(st.glitch, qOut);
+        flicker(clip.id * 19 + Math.floor(local * 24), qOut);
         break;
       default:
     }
@@ -1422,21 +1481,23 @@ const computeTextState = (clip, t) => {
   return st;
 };
 
-const SCRAMBLE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&@*?!';
+const SCRAMBLE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&@*?!<>/';
 
 // Daktilo / silme / karıştırma için harf listesi (null = gizli)
 const buildChars = (clip, st, t) => {
   const letters = Array.from(clip.text);
   const countable = letters.filter((ch) => ch !== '\n').length;
   const shown = Math.ceil(countable * st.reveal - 1e-9);
-  const resolved = Math.floor(countable * (1 - st.scramble));
+  const progress = 1 - st.scramble; // çözülme ilerlemesi
   const step = Math.floor(t * 15); // karışık harfler saniyede 15 kez değişsin
   let n = 0;
   return letters.map((ch, i) => {
     if (ch === '\n') return ch;
     n++;
     if (n > shown) return null;
-    if (n > resolved && ch !== ' ') {
+    // harfler soldan sağa ama biraz rastgele sırayla çözülür
+    const order = ((n - 1) / Math.max(1, countable)) * 0.7 + hash(clip.id * 53 + n) * 0.3;
+    if (st.scramble > 0 && ch !== ' ' && progress <= order) {
       return SCRAMBLE_CHARS[Math.floor(hash(clip.id * 31 + i * 7 + step) * SCRAMBLE_CHARS.length)];
     }
     return ch;
@@ -1450,12 +1511,33 @@ const getEffectSprite = (style) => {
     return renderTextSprite(style); // dalga her karede farklı: önbelleğe alma
   }
   const key = JSON.stringify([style.text, style.font, style.weight, style.size, style.pixelate, style.sharp,
-    style.color, style.outline, style.outlineW, style.chars]);
+    style.color, style.outline, style.outlineW, style.chars, style.colors, style.cursor]);
   if (!spriteCache.has(key)) {
     if (spriteCache.size > 400) spriteCache.clear();
     spriteCache.set(key, renderTextSprite(style));
   }
   return spriteCache.get(key);
+};
+
+// DISSOLVE: büyük piksellerin bir kısmını rastgele gizle (amount = görünen oran)
+const dissolveSprite = (sprite, amount, seed) => {
+  const c = document.createElement('canvas');
+  c.width = sprite.width;
+  c.height = sprite.height;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(sprite, 0, 0);
+  const image = ctx.getImageData(0, 0, c.width, c.height);
+  const d = image.data;
+  for (let y = 0; y < c.height; y++) {
+    for (let x = 0; x < c.width; x++) {
+      if (hash(x * 127.1 + y * 311.7 + seed * 74.7) > amount) {
+        d[(y * c.width + x) * 4 + 3] = 0;
+      }
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  c.pixel = sprite.pixel;
+  return c;
 };
 
 // Glitch için kırmızı ve camgöbeği boyanmış kopyalar
@@ -1478,48 +1560,92 @@ const getTinted = (sprite) => {
   return tintCache.get(sprite);
 };
 
-// GLITCH: renk kayması (RGB split) + yatay dilimlerin rastgele kayması
-const drawGlitch = (ctx, sprite, x, y, w, h, amount, seed) => {
-  const shift = Math.max(3, w * 0.03) * amount;
+/*
+  GLITCH: dijital bozulma
+  - RGB split: kırmızı ve camgöbeği kopyalar iki yana kayar
+  - dilimler: yazı yatay şeritlere bölünür, bazıları yana kayar
+  - dikey sarsıntı + "bozuk veri" blokları
+*/
+const GLITCH_COLORS = ['#ff0040', '#00e5ff', '#ffffff', '#fffb00'];
+const drawGlitch = (ctx, sprite, x, y, w, h, amount, seed, px) => {
+  const shift = Math.max(px, w * 0.035) * amount;
+  const jitter = (hash(seed * 1.3) - 0.5) * h * 0.15 * amount;
   const { red, cyan } = getTinted(sprite);
   const alpha = ctx.globalAlpha;
+
   ctx.globalAlpha = alpha * 0.85;
-  ctx.drawImage(red, x - shift, y, w, h);
-  ctx.drawImage(cyan, x + shift, y, w, h);
+  ctx.drawImage(red, x - shift, y + jitter, w, h);
+  ctx.drawImage(cyan, x + shift, y - jitter, w, h);
   ctx.globalAlpha = alpha;
 
-  const slices = 6;
+  const slices = 8;
   const sh = sprite.height / slices;
   for (let i = 0; i < slices; i++) {
-    const r = hash(seed + i * 3.1);
-    const offset = r > 0.55 ? (hash(seed + i * 5.7) - 0.5) * shift * 6 : 0;
+    const offset = hash(seed + i * 3.1) > 0.5 ? (hash(seed + i * 5.7) - 0.5) * shift * 8 : 0;
     ctx.drawImage(sprite, 0, i * sh, sprite.width, sh, x + offset, y + (i * h) / slices, w, h / slices);
   }
+
+  // bozuk veri blokları (piksel ızgarasına oturan renkli dikdörtgenler)
+  const blocks = Math.round(5 * amount);
+  ctx.globalAlpha = alpha * 0.7;
+  for (let i = 0; i < blocks; i++) {
+    const bw = Math.max(px, Math.round((w * (0.05 + hash(seed + i * 9.1) * 0.2)) / px) * px);
+    const bh = Math.max(px, Math.round((h * (0.06 + hash(seed + i * 4.3) * 0.12)) / px) * px);
+    const bx = x + Math.round(((hash(seed + i * 2.9) * 1.2 - 0.1) * w) / px) * px;
+    const by = y + Math.round(((hash(seed + i * 6.7) * 1.1 - 0.05) * h) / px) * px;
+    ctx.fillStyle = GLITCH_COLORS[Math.floor(hash(seed + i * 8.3) * GLITCH_COLORS.length)];
+    ctx.fillRect(bx, by, bw, bh);
+  }
+  ctx.globalAlpha = alpha;
 };
 
 // Bir yazıyı t anındaki efektleriyle verilen canvas'a çiz (önizleme ve export aynı fonksiyonu kullanır)
 const drawTextClip = (ctx, clip, t) => {
   const st = computeTextState(clip, t);
-  if (st.alpha <= 0.01 || st.scale <= 0.01) {
+  if (st.alpha <= 0.01 || st.scale <= 0.01 || st.dissolve <= 0) {
     return;
   }
-  const style = { ...clip, pixelate: Math.round(st.pixelate), color: st.color };
+
+  // Büyüyüp küçülürken resmi esnetmek yerine o boyutta YENİDEN çiz: pikseller hep kare ve eşit kalsın
+  const style = {
+    ...clip,
+    size: st.scale !== 1 ? Math.max(4, Math.round(clip.size * st.scale)) : clip.size,
+    pixelate: Math.round(st.pixelate),
+    color: st.color
+  };
   style.chars = st.reveal < 1 || st.scramble > 0 ? buildChars(clip, st, t) : null;
   style.wave = st.wave;
+  style.waveAmp = st.waveAmp;
+  style.cursor = st.cursor;
+  if (st.rainbow != null) {
+    const hue0 = Math.round(st.rainbow / 10) * 10;
+    style.colors = Array.from(clip.text).map((ch, i) => hslToHex((hue0 + i * 30) % 360, 0.95, 0.6));
+  }
 
-  const sprite = style.chars || style.wave != null || style.pixelate !== clip.pixelate || style.color !== clip.color
-    ? getEffectSprite(style)
-    : getSprite(clip);
-  const w = sprite.width * sprite.pixel * st.scale;
-  const h = sprite.height * sprite.pixel * st.scale;
-  const x = Math.round(clip.x * project.width + st.dx - w / 2);
-  const y = Math.round(clip.y * project.height + st.dy - h / 2);
+  const changed = style.chars || style.wave != null || style.colors || style.cursor ||
+    style.size !== clip.size || style.pixelate !== clip.pixelate || style.color !== clip.color;
+  let sprite = changed ? getEffectSprite(style) : getSprite(clip);
+  if (st.dissolve < 1) {
+    sprite = dissolveSprite(sprite, st.dissolve, clip.id);
+  }
+
+  const px = sprite.pixel;
+  const w = sprite.width * px;
+  const h = sprite.height * px;
+  // retro adımlı hareket: kayma miktarı yazının piksel ızgarasına yuvarlanır
+  let { dx, dy } = st;
+  if (clip.pixelSnap !== false) {
+    dx = Math.round(dx / px) * px;
+    dy = Math.round(dy / px) * px;
+  }
+  const x = Math.round(clip.x * project.width - w / 2 + dx);
+  const y = Math.round(clip.y * project.height - h / 2 + dy);
 
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   ctx.globalAlpha = st.alpha;
   if (st.glitch > 0) {
-    drawGlitch(ctx, sprite, x, y, w, h, st.glitch, clip.id * 23 + Math.floor((t - clip.start) * 24));
+    drawGlitch(ctx, sprite, x, y, w, h, st.glitch, clip.id * 23 + Math.floor((t - clip.start) * 24), px);
   } else {
     ctx.drawImage(sprite, x, y, w, h);
   }
@@ -1652,6 +1778,8 @@ const fillInspector = () => {
     const value = clip[key];
     if (key === 'size') label.textContent = value + 'px';
     else if (key === 'inDur' || key === 'outDur') label.textContent = Number(value).toFixed(1) + 's';
+    else if (key === 'loopSpeed') label.textContent = Number(value) + 'x';
+    else if (key === 'loopStrength') label.textContent = value + '%';
     else label.textContent = value;
   });
 };
@@ -1703,7 +1831,7 @@ const addText = () => {
 
 let propBefore = null; // inspector'da süren düzenlemenin "önceki" hali
 
-const NUMBER_PROPS = ['size', 'pixelate', 'outlineW', 'start', 'end', 'inDur', 'outDur'];
+const NUMBER_PROPS = ['size', 'pixelate', 'outlineW', 'start', 'end', 'inDur', 'outDur', 'loopSpeed', 'loopStrength'];
 
 const onPropInput = (input) => {
   const clip = getSelected();

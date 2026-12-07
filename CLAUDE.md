@@ -72,12 +72,16 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   Liste main.js'te userData/recent-projects.json (en fazla 12); her kaydet/açta en üste çıkar. Silinmiş dosya "MISSING" olarak soluk görünür, X ile listeden kaldırılır.
   FILE > Recent Projects... ekranı tekrar açar; Esc / X kapatır. `openProject(filePath)` yol verilirse pencere açmadan direkt açar.
 - Yazı efektleri (inspector > EFFECTS; klip alanları inEffect/inDur, outEffect/outDur, loopEffect; eski klipler `withEffectDefaults`):
-  IN: depixelate, fade, typewriter, slide (4 yön), pop, glitch, scramble. OUT: pixelate, fade, untype, slide (4 yön), shrink, glitch.
+  IN: depixelate, fade, dissolve (piksel piksel), typewriter, slide (4 yön), pop, glitch, scramble. OUT: pixelate, fade, dissolve, untype, slide (4 yön), shrink, glitch.
   LOOP: shake, blink, float, wave, rainbow, pulse (pixel pulse), glitch. Kullanıcı hepsini deneyip beğenmediklerini çıkartacak.
   `computeTextState(clip, t)` yazının t anındaki durumunu hesaplar (alpha, pixelate, dx/dy, scale, reveal, scramble, wave, color, glitch); önce loop, sonra in, sonra out.
   `drawTextClip(ctx, clip, t)` hem önizlemede hem export'ta aynı çizimi yapar. Rastgelelikler `hash()` ile deterministik (önizleme = export).
   Harf harf çizim (`buildChars`, sprite'ta `chars`/`wave`), efektli sprite önbelleği (`spriteCache`), glitch = kırmızı/camgöbeği kayma + dilim kaydırma.
   In+out süresi klipten uzunsa orantılı kısalır (`getTransitionDurations`). "PLAY THIS TEXT" yazıyı baştan oynatıp sonunda durur (`timeline.stopAt`).
+  EFFECT SETTINGS (klip alanları): fxEase (smooth/linear/bounce/stepped -> `EASINGS`), loopSpeed (0.25-4x), loopStrength (0-200%),
+  pixelSnap (kayma yazının piksel ızgarasına yuvarlanır, retro adımlı), typeCursor (daktilo/untype'ta █ imleç).
+  Kalite: pop/shrink'te sprite esnetilmez, o boyutta yeniden çizilir (kare pikseller); slide yazının kutusuna göre tam ekran dışından gelir/çıkar;
+  rainbow harf başına renk (sprite'ta `colors`); glitch v2 = RGB split + dikey sarsıntı + dilim kayması + renkli veri blokları; dissolve = `dissolveSprite`.
   Export: `renderTextLayers` -> hareketsiz kısım tek PNG (still), efektli kısım 30fps PNG dizisi (seq, FFmpeg'e -framerate ile girer, setpts ile kaydırılır).
 - Git: private GitHub repo (KiwiDeluxe/pixel-edit), SSH ile push.
 - Timeline düzenleme: oynatıcı artık timeline'ın kendi saatiyle çalışıyor (`timeline` objesi, `tick`, `syncMedia`).
