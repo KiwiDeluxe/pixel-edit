@@ -16,6 +16,8 @@ const FIXTURES = path.join(__dirname, '.fixtures');
 
 // Testlerin gerçek kullanıcı ayarlarına (son projeler vb.) dokunmaması için ayrı klasör
 app.setPath('userData', path.join(WORK, 'userdata'));
+// Altyazı modelleri testler arasında saklansın (ilk çalıştırmada uygulamanın kendi indirme sistemiyle iner)
+process.env.PIXEL_EDIT_MODELS_DIR = path.join(__dirname, '.models');
 
 /* ---------- sahte pencereler (testte gerçek dosya penceresine tıklanamaz) ---------- */
 
@@ -32,6 +34,24 @@ const ff = (args) => {
   return result.stdout;
 };
 
+// Altyazı testleri için bilinen metinler (macOS'un "say" komutuyla seslendirilir)
+const SPEECH = {
+  en: { voice: 'Samantha', text: 'Hello everyone, today I am going to show you my new video editing app. It can create subtitles automatically with artificial intelligence. Cutting videos and adding pixel text on top is really easy.' },
+  tr: { voice: 'Yelda', text: 'Merhaba arkadaşlar, bugün size yeni video düzenleme uygulamamı göstereceğim. Bu uygulama yapay zeka ile otomatik altyazı oluşturabiliyor. Videoyu kesip üzerine pikselli yazılar eklemek gerçekten çok kolay.' }
+};
+
+// Konuşmalı test videosu: 2 sn sessizlik + konuşma + 3 sn sessizlik ("say" yoksa null)
+const makeSpeech = (lang) => {
+  const file = path.join(FIXTURES, `speech_${lang}.mp4`);
+  if (fs.existsSync(file)) return file;
+  const aiff = path.join(FIXTURES, `speech_${lang}.aiff`);
+  const said = spawnSync('say', ['-v', SPEECH[lang].voice, '-o', aiff, SPEECH[lang].text.replace(/\. /g, '. [[slnc 600]] ')]);
+  if (said.status !== 0) return null;
+  ff(['-f', 'lavfi', '-i', 'color=c=0x334466:size=640x360:rate=30', '-i', aiff, '-af', 'adelay=2000:all=1,apad=pad_dur=3', '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', file]);
+  fs.rmSync(aiff, { force: true });
+  return file;
+};
+
 const makeFixtures = () => {
   fs.mkdirSync(FIXTURES, { recursive: true });
   const make = (name, args) => {
@@ -40,6 +60,11 @@ const makeFixtures = () => {
     return file;
   };
   return {
+    // konuşma (macOS'ta), metinleri SPEECH'te
+    SPEECH_EN: makeSpeech('en'),
+    SPEECH_TR: makeSpeech('tr'),
+    // sesi var ama konuşma yok (hafif uğultu): yapay zeka cümle uydurmamalı
+    HUM: make('d_hum_6s.mp4', ['-f', 'lavfi', '-i', 'color=c=0x553322:size=640x360:rate=30', '-f', 'lavfi', '-i', 'anoisesrc=color=brown:amplitude=0.02:sample_rate=48000', '-t', '6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac']),
     // 16:9, 20 sn, 440 Hz ses, köşede zaman sayacı
     A: make('a_testsrc_720p_20s.mp4', ['-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '20', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac']),
     // 4:3, 8 sn, 880 Hz ses
@@ -133,6 +158,7 @@ const makeEnv = (win, fixtures) => {
     audioLevel,
     audioFreq,
     probe,
+    speechText: SPEECH,
     consoleErrors,
     // temiz bir sayfa: uygulamayı baştan yükle, alert/confirm'ü sahtele, başlangıç ekranını kapat
     reload: async () => {
@@ -211,8 +237,8 @@ app.whenReady().then(async () => {
         await env.reload();
         await Promise.race([
           spec.run(env),
-          wait(120000).then(() => {
-            throw new Error('timeout (120s)');
+          wait(spec.timeout || 120000).then(() => {
+            throw new Error(`timeout (${(spec.timeout || 120000) / 1000}s)`);
           })
         ]);
       } catch (error) {

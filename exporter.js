@@ -101,7 +101,13 @@ const buildFilters = (job, probes) => {
   // H.264 çift sayı genişlik/yükseklik ister
   filters.push(`[${current}]scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[vout]`);
 
-  filters.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${num(D)}[silence]`);
+  return [...filters, ...buildAudioFilters(job, probes)].join(';');
+};
+
+// SES KARIŞIMI: timeline boyunca sessizlik + her ses klibi yerine (export ve altyazı aynı karışımı kullanır)
+const buildAudioFilters = (job, probes) => {
+  const inputOf = new Map(job.sources.map((source, i) => [source.id, i]));
+  const filters = [`anullsrc=r=48000:cl=stereo,atrim=duration=${num(job.duration)}[silence]`];
   // sesi olmayan videoların ses klipleri atlanır
   const audioClips = job.audioClips.filter((clip) => probes[inputOf.get(clip.sourceId)].hasAudio);
   const audioLabels = ['[silence]'];
@@ -116,11 +122,36 @@ const buildFilters = (job, probes) => {
     );
     audioLabels.push(`[a${i}]`);
   });
-  filters.push(
-    `${audioLabels.join('')}amix=inputs=${audioLabels.length}:duration=first:normalize=0[aout]`
-  );
+  filters.push(`${audioLabels.join('')}amix=inputs=${audioLabels.length}:duration=first:normalize=0[aout]`);
+  return filters;
+};
 
-  return filters.join(';');
+/*
+  ALTYAZI İÇİN SES: timeline'da duyulan sesin aynısını (kesimler, ses seviyeleri, fade'ler dahil)
+  Whisper'ın istediği biçimde (16 kHz, tek kanal, 32-bit float) bir dosyaya yaz.
+  Dönüş: { ok, hasAudio } — timeline'da hiç sesli klip yoksa hasAudio: false
+*/
+const renderAudioMix = async (job, outPath) => {
+  const probes = [];
+  for (const source of job.sources) {
+    probes.push(await probeSource(source.path));
+  }
+  const inputOf = new Map(job.sources.map((source, i) => [source.id, i]));
+  const hasAudio = job.audioClips.some((clip) => probes[inputOf.get(clip.sourceId)].hasAudio);
+  if (!hasAudio) {
+    return { ok: false, hasAudio: false };
+  }
+  const { code, log } = await runFfmpeg([
+    '-hide_banner', '-y',
+    ...job.sources.flatMap((source) => ['-i', source.path]),
+    '-filter_complex', buildAudioFilters(job, probes).join(';'),
+    '-map', '[aout]', '-t', num(job.duration),
+    '-ac', '1', '-ar', '16000', '-f', 'f32le', outPath
+  ]);
+  if (code !== 0) {
+    return { ok: false, hasAudio: true, error: log.trim().split('\n').slice(-4).join('\n') };
+  }
+  return { ok: true, hasAudio: true };
 };
 
 const exportVideo = async (job, onProgress) => {
@@ -196,4 +227,4 @@ const cancelExport = () => {
   }
 };
 
-module.exports = { exportVideo, cancelExport, ffmpegPath };
+module.exports = { exportVideo, cancelExport, renderAudioMix, ffmpegPath };

@@ -352,6 +352,8 @@ const drawTextClip = (ctx, clip, t) => {
   if (st.rainbow != null) {
     const hue0 = Math.round(st.rainbow / 10) * 10;
     style.colors = Array.from(clip.text).map((ch, i) => hslToHex((hue0 + i * 30) % 360, 0.95, 0.6));
+  } else if (clip.karaoke && clip.words) {
+    style.colors = karaokeColors(clip, t); // söylenen kelimeler vurgu renginde
   }
 
   const changed = style.chars || style.wave != null || style.colors || style.cursor ||

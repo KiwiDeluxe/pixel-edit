@@ -18,6 +18,7 @@ const init = () => {
   initProject();
   initMenus();
   initHelp();
+  initSubtitles();
   initStartScreen();
 };
 

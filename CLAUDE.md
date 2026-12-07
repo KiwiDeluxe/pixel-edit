@@ -105,6 +105,18 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   Ayarlar THEME sekmesinde FEEDBACK: UI sounds + volume, UI animations, pixel cursor (SVG piksel ok imleci), CRT scanlines (`uiPrefs`, localStorage `pixelEditUiPrefs`).
 - Temalar: 15 hazır tema (`THEME_LIST`: neon, synthwave, vapor, retroblue, gameboy, terminal, amber, sunset, lava, ocean, ice, forest, midnight, mono, paper=açık tema),
   THEME sekmesinde palet kartları (`#presetGrid`). Sabit beyaz tonlar yerine color-mix(var(--text)) kullan ki açık temada da okunsun.
+- OTOMATİK ALTYAZI (Whisper, tamamen bilgisayarda çalışır, internete ses gönderilmez): EDIT > Auto Subtitles, timeline'da AUTO SUBS, inspector SUBS sekmesi.
+  Kullanıcı isteği: Türkçe + İngilizce (+ otomatik dil), "benim bilgisayarıma özel olmasın, uygulamanın özelliği olsun" -> modeller ilk kullanımda uygulama tarafından
+  kullanıcının userData/models klasörüne indirilir (ilerleme çubuğuyla); Intel/Apple Silicon Mac, Windows, Linux.
+  Kalite: BEST = onnx-community/whisper-large-v3-turbo_timestamped q4 (~760 MB, TR/EN en doğru; i7-7700HQ'da ~gerçek zamanlı), FAST = whisper-base_timestamped q8 (~80 MB, EN iyi, TR ~%15-20 hata).
+  small modeli TR'de base'den iyi değildi, elendi. turbo q8 sessizlikte "Thank you." uydurdu; q4 temiz.
+  Dosyalar: `transcriber.js` (utilityProcess: model yükleme/indirme, enerji tabanlı konuşma algılama, bölgeleri 25 sn paketleme, kelime zamanları,
+  uydurma filtresi: sesi düşük yerdeki kelimeler + bilinen cümleler), `subtitles.js` (ana süreç: timeline ses karışımı -> 16kHz f32, motoru yönetir, iptal = süreci öldür),
+  `exporter.js` `renderAudioMix` / `buildAudioFilters` (export ile ortak ses karışımı), `js/subtitles.js` (arayüz: pencere, satırlara bölme `buildSubtitleLines`,
+  stiller CLASSIC / WORD POP / KARAOKE (`SUB_STYLES`), SUBS listesi, "apply style to all", `karaokeColors`, `retimeWords`, `splitWords`).
+  Altyazılar normal yazı klipleri: `subtitle: true`, `words: [{t, s, e}]` (klibin başına göre), karaoke: `karaoke`, `karaokeColor`. Export'ta karaoke kelime başına tek resim.
+  ÖNEMLİ: onnxruntime-node package.json `overrides` ile 1.23.2'ye sabit (1.24+ Intel Mac'i desteklemiyor). adm-zip güvenlik için 0.6.1'e override.
+  Paketlemede (.dmg) onnxruntime .node dosyaları ve transcriber.js asar dışında (unpacked) olmalı.
 - Git: private GitHub repo (KiwiDeluxe/pixel-edit), SSH ile push.
 - Timeline düzenleme: oynatıcı artık timeline'ın kendi saatiyle çalışıyor (`timeline` objesi, `tick`, `syncMedia`).
   Video ve ses ayrı klipler (`mediaClips`: {type, sourceId, start, end, in}).
@@ -137,11 +149,14 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
 - tests/run.js: test videolarını FFmpeg ile üretir (tests/.fixtures, git'e girmez), sahte kaydet/aç pencereleri (dialogs.saveQueue/openQueue),
   ayrı userData (gerçek ayarlara dokunmaz), setBackgroundThrottling(false). Yardımcılar: js, importFixture, key, drag, waitFor,
   frameColor / countPixels / audioLevel / audioFreq / probe (export edilen videoyu ölçmek için).
-- Specs: 01-basics, 02-media, 03-edit, 04-text, 05-audio, 06-project, 07-export, 08-juice.
+- Specs: 01-basics, 02-media, 03-edit, 04-text, 05-audio, 06-project, 07-export, 08-juice, 09-subtitles.
+- Altyazı testleri macOS `say` ile TR/EN konuşma videosu üretir, doğruluğu kelime hata oranıyla ölçer; FAST modeli kullanır.
+  Modeller tests/.models'te saklanır (git'e girmez; ilk çalıştırmada uygulamanın kendi indirme sistemiyle iner).
+  BEST modeli de test etmek için: `PIXEL_EDIT_FULL_TESTS=1 npm test -- subtitles` (ilk sefer ~760 MB indirir).
 
 ## Sıradaki işler
 1. Kullanıcının efekt / animasyon / ses geri bildirimi (beğenmediklerini çıkar / ayarla).
-2. Whisper otomatik altyazı (önerilen sıradaki büyük iş), TTS, bitcrusher, video efektleri (pikselize/palet/CRT), GIF export, paketleme (.dmg).
+2. TTS (yapay zeka sesi), bitcrusher, video efektleri (pikselize/palet/CRT), GIF export, paketleme (.dmg).
 
 ## Git
 - Commit ve push'u Claude yapar (iş bitip `npm test` geçince). Commit mesajları Türkçe, kısa.

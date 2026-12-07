@@ -34,6 +34,7 @@
           <button class="dropdown-item" data-action="redo"><b>Redo</b><span>&#8679;&#8984;Z</span></button>
           <div class="dropdown-sep"></div>
           <button class="dropdown-item" data-action="split"><b>Split at Playhead</b><span>S</span></button>
+          <button class="dropdown-item" data-action="subs"><b>Auto Subtitles...</b><span>AI</span></button>
           <button class="dropdown-item" data-action="delete"><b>Delete Selected Clip</b><span>&#9003;</span></button>
           <div class="dropdown-sep"></div>
           <button class="dropdown-item" data-action="tool" data-value="select"><b>Select Tool</b><span>V</span></button>
@@ -105,6 +106,7 @@
       <h2>INSPECTOR</h2>
       <div class="tabs">
         <button class="btn btn-small tab active" data-tab="text">CLIP</button>
+        <button class="btn btn-small tab" data-tab="subs">SUBS</button>
         <button class="btn btn-small tab" data-tab="theme">THEME</button>
       </div>
     </div>
@@ -190,6 +192,10 @@
           <span class="prop-value" data-label="outlineW"></span>
         </div>
         <input type="range" class="range-input" data-prop="outlineW" min="0" max="6" step="1">
+        <div class="prop-row" id="karaokeRow" hidden>
+          <span>Karaoke highlight</span>
+          <input type="color" class="color-input" data-prop="karaokeColor">
+        </div>
 
         <p class="section-title">EFFECTS</p>
         <div class="prop-row">
@@ -259,11 +265,24 @@
         <p class="section-title">POSITION</p>
         <p class="hint">Drag the text on the preview to move it.</p>
         <button class="btn btn-full" id="centerTextBtn">CENTER</button>
+        <button class="btn btn-full" id="applySubStyle" hidden>APPLY STYLE TO ALL SUBTITLES</button>
         <button class="btn btn-full btn-danger" id="deleteTextBtn">DELETE TEXT</button>
       </div>
     </div>
 
     <!-- THEME TAB -->
+    <!-- SUBS TAB: altyazı listesi (yapay zekanın yanlış duyduklarını düzeltmek için) -->
+    <div class="panel-body tab-content" data-tab="subs" hidden>
+      <button class="btn btn-primary btn-full btn-add-text" id="subsOpen">AUTO SUBTITLES (AI)</button>
+      <p class="empty" id="subsEmpty">No subtitles yet.<br>The AI listens to your video<br>and writes them for you.</p>
+      <div id="subsTools" hidden>
+        <p class="hint">Click a time to jump there. Type to fix a line.</p>
+        <div class="subs-list" id="subsList"></div>
+        <button class="btn btn-full" id="subsApplyAll" title="Select a subtitle, style it in the CLIP tab, then press this">APPLY SELECTED STYLE TO ALL</button>
+        <button class="btn btn-full btn-danger" id="subsDeleteAll">DELETE ALL SUBTITLES</button>
+      </div>
+    </div>
+
     <div class="panel-body tab-content" data-tab="theme" hidden>
       <p class="section-title">PRESETS</p>
       <!-- hazır tema kartları JS ile doluyor -->
@@ -332,6 +351,7 @@
         </div>
         <button class="btn btn-small" id="undoBtn" title="Undo (Cmd+Z)">UNDO</button>
         <button class="btn btn-small" id="redoBtn" title="Redo (Cmd+Shift+Z)">REDO</button>
+        <button class="btn btn-small" id="timelineSubs" title="Auto subtitles: the AI listens to the timeline and writes subtitles">AUTO SUBS</button>
         <button class="btn btn-small" id="timelineAddText">+ TEXT</button>
       </div>
     </div>
@@ -376,6 +396,60 @@
         </div>
         <p class="section-title">RECENT PROJECTS</p>
         <div class="recent-list" id="recentList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- OTOMATİK ALTYAZI penceresi -->
+  <div class="modal-backdrop" id="subsModal" hidden>
+    <div class="modal subs-modal">
+      <div class="panel-header">
+        <h2>AUTO SUBTITLES</h2>
+        <button class="btn btn-small" id="subsClose" title="Close (Esc)">X</button>
+      </div>
+      <div class="modal-body">
+        <div id="subsForm">
+          <p class="section-title">LANGUAGE</p>
+          <div class="seg" data-group="language">
+            <button data-value="auto">AUTO</button>
+            <button data-value="tr">TÜRKÇE</button>
+            <button data-value="en">ENGLISH</button>
+          </div>
+          <p class="section-title">QUALITY</p>
+          <div class="seg seg-big" data-group="quality">
+            <button data-value="best"><b>BEST</b><small id="bestInfo">Most accurate</small></button>
+            <button data-value="fast"><b>FAST</b><small id="fastInfo">Quick draft</small></button>
+          </div>
+          <p class="section-title">STYLE</p>
+          <div class="seg" data-group="style">
+            <button data-value="classic">CLASSIC</button>
+            <button data-value="pop">WORD POP</button>
+            <button data-value="karaoke">KARAOKE</button>
+          </div>
+          <label class="check-row">
+            <input type="checkbox" id="subsUpper">
+            <span>UPPERCASE</span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="subsReplace">
+            <span>Replace existing subtitles</span>
+          </label>
+          <p class="hint">Listens to the sound on the timeline. Runs on your computer: nothing is uploaded.</p>
+          <div class="modal-actions">
+            <button class="btn btn-primary" id="subsGenerate">GENERATE</button>
+          </div>
+        </div>
+        <div id="subsWorking" hidden>
+          <p class="modal-title" id="subsPhase">PREPARING AUDIO...</p>
+          <div class="progress">
+            <div class="progress-fill" id="subsBar"></div>
+          </div>
+          <p class="hint" id="subsDetail"></p>
+          <div class="modal-actions">
+            <button class="btn" id="subsCancel">CANCEL</button>
+            <button class="btn btn-primary" id="subsDone" hidden>CLOSE</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -434,6 +508,7 @@
   <script src="js/effects.js"></script>
   <script src="js/text-ui.js"></script>
   <script src="js/export.js"></script>
+  <script src="js/subtitles.js"></script>
   <script src="js/project.js"></script>
   <script src="js/start-screen.js"></script>
   <script src="js/menus.js"></script>

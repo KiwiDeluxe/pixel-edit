@@ -48,6 +48,9 @@ const fillInspector = () => {
   if (!clip) {
     return;
   }
+  // altyazı seçiliyse: stilini hepsine uygulama butonu, karaokeyse vurgu rengi
+  document.querySelector('#applySubStyle').hidden = !clip.subtitle;
+  document.querySelector('#karaokeRow').hidden = !clip.karaoke;
 
   document.querySelectorAll('[data-prop]').forEach((input) => {
     // kullanıcının o an yazdığı kutuyu ezme
@@ -72,34 +75,36 @@ const fillInspector = () => {
   });
 };
 
+// Yeni bir yazı klibi (varsayılan ayarlar + istenen değişiklikler). Altyazılar da bunu kullanır.
+const newTextClip = (overrides = {}) => ({
+  id: nextId++,
+  type: 'text',
+  text: 'hello world',
+  font: 'Roboto Condensed',
+  weight: '400',
+  size: Math.round(project.height * 0.12),
+  pixelate: 50,
+  sharp: false,
+  color: '#ffffff',
+  outline: '#000000',
+  outlineW: 0,
+  ...EFFECT_DEFAULTS,
+  x: 0.5,
+  y: 0.8,
+  start: 0,
+  end: 3,
+  ...overrides,
+  sprite: null
+});
+
 const addText = () => {
-  const video = getRes();
   if (!isReady()) {
     setStatus('IMPORT A VIDEO FIRST', 'error');
     return;
   }
 
-  const len = 3;
   const start = timeline.time;
-  const clip = {
-    id: nextId++,
-    type: 'text',
-    text: 'hello world',
-    font: 'Roboto Condensed',
-    weight: '400',
-    size: Math.round(video.videoHeight * 0.12),
-    pixelate: 50,
-    sharp: false,
-    color: '#ffffff',
-    outline: '#000000',
-    outlineW: 0,
-    ...EFFECT_DEFAULTS,
-    x: 0.5,
-    y: 0.8,
-    start,
-    end: start + len,
-    sprite: null
-  };
+  const clip = newTextClip({ start, end: start + 3 });
   record(() => {
     textClips.push(clip);
   });
@@ -166,6 +171,7 @@ const onPropInput = (input) => {
 
   clip[prop] = value;
   clip.sprite = null; // görünüm değişti, sprite'ı yeniden üret
+  if (prop === 'text' && clip.words) retimeWords(clip); // altyazı düzeltildi: kelime zamanlarını uydur
 
   if (prop === 'font' || prop === 'weight') {
     // font henüz yüklenmediyse yüklenince tekrar çiz

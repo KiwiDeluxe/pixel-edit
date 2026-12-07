@@ -4,6 +4,7 @@ const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { exportVideo, cancelExport } = require('./exporter');
 const mediaAnalysis = require('./media-analysis');
+const subtitles = require('./subtitles');
 
 const pencereAc = () => {
   const pencere = new BrowserWindow({
@@ -171,6 +172,16 @@ ipcMain.handle('project:locate-video', async (event, name) => {
 
 ipcMain.handle('media:thumbnails', (event, sourcePath, duration) => mediaAnalysis.thumbnails(sourcePath, duration));
 ipcMain.handle('media:peaks', (event, sourcePath) => mediaAnalysis.peaks(sourcePath));
+
+/* ---------- OTOMATİK ALTYAZI ---------- */
+
+ipcMain.handle('subs:models', () => subtitles.modelStatus());
+ipcMain.handle('subs:transcribe', (event, job, options) =>
+  subtitles.transcribe(job, options, (progress) => {
+    if (!event.sender.isDestroyed()) event.sender.send('subs:progress', progress);
+  })
+);
+ipcMain.handle('subs:cancel', () => subtitles.cancel());
 
 /* ---------- EXPORT (arayüzden gelen istekler) ---------- */
 

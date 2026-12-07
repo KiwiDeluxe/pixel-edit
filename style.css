@@ -1099,6 +1099,148 @@ body.moving-panel * {
   opacity: 0.5;
 }
 
+/* ---------- ALTYAZI ---------- */
+
+.subs-modal {
+  width: 520px;
+}
+
+/* pikselli seçenek butonları: biri seçili */
+.seg {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.seg button {
+  flex: 1;
+  padding: 8px 6px;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 8px;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.3);
+  border: 3px solid #000000;
+  box-shadow: 3px 3px 0 #000000;
+  cursor: pointer;
+}
+
+.seg button:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 #000000;
+}
+
+.seg button.active {
+  color: #000000;
+  background: var(--accent2);
+}
+
+.seg-big button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px;
+  text-align: left;
+}
+
+.seg-big small {
+  font-family: 'VT323', monospace;
+  font-size: 15px;
+  opacity: 0.8;
+}
+
+#subsDetail {
+  min-height: 20px;
+}
+
+/* çalışıyor: çubuğun üstünde soldan sağa kayan piksel şerit */
+.progress {
+  position: relative;
+}
+
+.progress.busy::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  background: repeating-linear-gradient(90deg, transparent 0 28px, color-mix(in srgb, var(--accent2) 55%, transparent) 28px 40px);
+  animation: busy-slide 600ms steps(6) infinite;
+}
+
+@keyframes busy-slide {
+  from { background-position: 0 0; }
+  to { background-position: 40px 0; }
+}
+
+/* dar panelde sekmeler başlığın altına insin */
+.props-panel .panel-header {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* timeline'da altyazı klipleri biraz farklı renkte */
+.clip.clip-sub {
+  background: var(--accent2);
+}
+
+/* SUBS listesi */
+.subs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 50vh;
+  margin: 8px 0;
+  overflow-y: auto;
+}
+
+.sub-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px;
+  border: 2px solid transparent;
+}
+
+.sub-row.current {
+  border-color: var(--accent2);
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.sub-time {
+  flex-shrink: 0;
+  padding: 2px 4px;
+  font-family: 'VT323', monospace;
+  font-size: 15px;
+  color: var(--accent2);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.sub-time:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.sub-text {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 6px;
+  font-family: 'VT323', monospace;
+  font-size: 17px;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.35);
+  border: 2px solid #000000;
+  outline: none;
+}
+
+.sub-text:focus {
+  border-color: var(--accent2);
+}
+
+.sub-remove {
+  flex-shrink: 0;
+}
+
 /* ---------- HELP ---------- */
 
 .help-modal {

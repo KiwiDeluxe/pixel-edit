@@ -25,6 +25,14 @@ contextBridge.exposeInMainWorld('pixelEdit', {
   getThumbnails: (sourcePath, duration) => ipcRenderer.invoke('media:thumbnails', sourcePath, duration),
   getPeaks: (sourcePath) => ipcRenderer.invoke('media:peaks', sourcePath),
 
+  // otomatik altyazı (Whisper)
+  getSubtitleModels: () => ipcRenderer.invoke('subs:models'),
+  transcribe: (job, options) => ipcRenderer.invoke('subs:transcribe', job, options),
+  cancelTranscribe: () => ipcRenderer.invoke('subs:cancel'),
+  onTranscribeProgress: (callback) => {
+    ipcRenderer.on('subs:progress', (event, progress) => callback(progress));
+  },
+
   // proje kaydet / aç
   saveProject: (options) => ipcRenderer.invoke('project:save', options),
   openProject: (filePath) => ipcRenderer.invoke('project:open', filePath),

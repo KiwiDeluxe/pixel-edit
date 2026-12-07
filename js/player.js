@@ -118,6 +118,7 @@ const tick = (now) => {
   timeline.lastTick = now;
   updatePlayhead();
   updateTimecode();
+  if (!document.querySelector('.tab-content[data-tab="subs"]').hidden) highlightCurrentSub();
   requestAnimationFrame(tick);
 };
 

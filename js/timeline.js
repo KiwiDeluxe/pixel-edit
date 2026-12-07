@@ -71,7 +71,7 @@ const makeClipEl = (clip, label, extraClass) => {
       landedAt.delete(clip.id);
     }
   }
-  if (extraClass) el.classList.add(extraClass);
+  if (extraClass) el.classList.add(...extraClass.split(' ')); // birden fazla sınıf olabilir
   el.classList.toggle('selected', clip.id === selectedId);
   el.style.left = clip.start * timeline.pps + 'px';
   el.style.width = (clip.end - clip.start) * timeline.pps + 'px';
@@ -227,11 +227,13 @@ const buildTextTrack = () => {
   document.querySelector('.track-label').style.height = trackH;
 
   textClips.forEach((clip) => {
-    const el = makeClipEl(clip, clip.text.split('\n')[0], 'clip-text');
+    const el = makeClipEl(clip, clip.text.split('\n')[0], clip.subtitle ? 'clip-text clip-sub' : 'clip-text');
     el.style.top = `calc(${lanes.get(clip.id) * laneH}% + 3px)`;
     el.style.height = `calc(${laneH}% - 6px)`;
     track.appendChild(el);
   });
+  // SUBS sekmesi açıksa listeyi güncel tut
+  if (!document.querySelector('.tab-content[data-tab="subs"]').hidden) refreshSubsList();
 };
 
 const buildTracks = () => {
@@ -255,9 +257,9 @@ const buildTracks = () => {
   buildMediaTrack('audio');
 };
 
-const selectClip = (id) => {
+const selectClip = (id, { keepTab = false } = {}) => {
   selectedId = id;
-  if (getSelected()) {
+  if (getSelected() && !keepTab) {
     showTab('text');
   }
   fillInspector();
@@ -272,6 +274,7 @@ const splitClip = (clip, t) => {
   const right = { ...clip, id: nextId++, start: t };
   if (clip.type === 'text') {
     right.sprite = null;
+    splitWords(clip, right, t); // altyazıysa kelimeler doğru parçaya gitsin
     textClips.push(right);
   } else {
     // sağ parça, kaynağın da ileri bir noktasından başlar

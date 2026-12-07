@@ -6,3 +6,4 @@ node_modules/
 
 # testlerin ürettiği videolar (npm test her seferinde gerekirse yeniden üretir)
 tests/.fixtures/
+tests/.models/

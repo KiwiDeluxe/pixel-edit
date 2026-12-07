@@ -34,6 +34,7 @@ const restoreSnapshot = (snap) => {
   sources.forEach((src) => setSourceRemoved(src, (data.removed || []).includes(src.id)));
   selectedId = findClip(snap.selectedId) ? snap.selectedId : null;
   fillInspector();
+  refreshSubsList();
   buildTracks();
   syncMedia(true);
 };

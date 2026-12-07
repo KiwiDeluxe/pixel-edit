@@ -33,6 +33,18 @@ const renderTextLayers = async (onProgress) => {
       plan.push({ clip, anim: true, start: clip.start, end: clip.end });
       return;
     }
+    if (clip.karaoke && clip.words && clip.words.length) {
+      if (inDur > 0 || outDur > 0) {
+        plan.push({ clip, anim: true, start: clip.start, end: clip.end }); // efektliyse kare kare
+        return;
+      }
+      // her kelime başladığında görünüm değişir: aralar tek resim
+      const cuts = [clip.start, ...clip.words.map((w) => clip.start + w.s).filter((t) => t > clip.start && t < clip.end), clip.end];
+      cuts.slice(0, -1).forEach((start, i) => {
+        if (cuts[i + 1] - start > 0.001) plan.push({ clip, anim: false, start, end: cuts[i + 1] });
+      });
+      return;
+    }
     if (inDur > 0) plan.push({ clip, anim: true, start: clip.start, end: clip.start + inDur });
     if (clip.end - outDur - (clip.start + inDur) > 0.001) {
       plan.push({ clip, anim: false, start: clip.start + inDur, end: clip.end - outDur });
