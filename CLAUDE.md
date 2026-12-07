@@ -57,7 +57,7 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
 - EXPORT (FFmpeg, `ffmpeg-static` npm paketi): EXPORT butonu -> kaydet penceresi -> .mp4 (H.264 + AAC).
   Dosyalar: `preload.js` (köprü, window.pixelEdit), `main.js` (IPC: export:choose-path/run/cancel/reveal), `exporter.js` (filter_complex kurar, FFmpeg'i çalıştırır, ilerlemeyi "time=" satırlarından okur).
   Kullanılan her kaynak ayrı FFmpeg girdisi; video klipleri siyah zemine trim+setpts+scale/pad+overlay; sesi olmayan kaynakların ses klipleri atlanır; yazılar renderer'da videoyla aynı boyutta şeffaf PNG'ye çizilip enable=between(t,...) ile ekleniyor (önizlemeyle birebir); ses klipleri atrim+adelay+amix.
-  İlerleme penceresi (CANCEL / SHOW IN FINDER / CLOSE). Kaynak dosyanın diskteki yolu `webUtils.getPathForFile` ile alınıp `video.dataset.path`'te tutuluyor.
+  İlerleme penceresi (CANCEL / SHOW IN FINDER / CLOSE). Kaynak dosyaların diskteki yolu `webUtils.getPathForFile` ile alınıp `src.path`'te tutuluyor.
 - Undo/Redo: snapshot tabanlı (`takeSnapshot`, `pushHistory`, `record`, `undo`, `redo`; en fazla 100 adım).
   Her düzenlemeden önce klip dizilerinin JSON fotoğrafı undoStack'e; yeni düzenleme redoStack'i temizler; yeni video yüklenince geçmiş sıfırlanır.
   Sürüklemeler (timeline klibi, önizlemede taşıma/boyutlandırma) bırakınca tek adım; inspector'da input'lar ilk 'input'ta fotoğraf, 'change'de tek adım.
