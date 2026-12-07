@@ -1038,3 +1038,8 @@ body.moving-panel * {
   background: var(--accent);
   border: 2px solid #000000;
 }
+/* Easing'in altındaki küçük açıklama */
+.easing-hint {
+  margin: -4px 0 12px 0;
+  font-size: 15px;
+}
