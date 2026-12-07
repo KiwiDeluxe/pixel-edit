@@ -1,26 +1,26 @@
-const themePresets = {
-  neon: {
-    '--bg': '#1a1625',
-    '--panel': '#2a2140',
-    '--accent': '#ff5fa2',
-    '--accent2': '#3ee6e6',
-    '--text': '#ffffff'
-  },
-  gameboy: {
-    '--bg': '#0f380f',
-    '--panel': '#306230',
-    '--accent': '#8bac0f',
-    '--accent2': '#9bbc0f',
-    '--text': '#e0f8d0'
-  },
-  mono: {
-    '--bg': '#111111',
-    '--panel': '#222222',
-    '--accent': '#ffffff',
-    '--accent2': '#ffcc00',
-    '--text': '#eeeeee'
-  }
-};
+// Hazır temalar: [görünen ad, arka plan, panel, vurgu, ikinci vurgu, yazı]
+const THEME_LIST = [
+  ['neon', 'NEON', '#1a1625', '#2a2140', '#ff5fa2', '#3ee6e6', '#ffffff'],
+  ['synthwave', 'SYNTHWAVE', '#120b2e', '#241a52', '#ff6ad5', '#ffd319', '#f5e9ff'],
+  ['vapor', 'VAPOR', '#2b1b3d', '#43305e', '#ff9de2', '#8ef6e4', '#fff4fb'],
+  ['retroblue', 'RETRO BLUE', '#1e1e78', '#3434a8', '#a5a5ff', '#ffe37a', '#e8e8ff'],
+  ['gameboy', 'GAMEBOY', '#0f380f', '#306230', '#8bac0f', '#9bbc0f', '#e0f8d0'],
+  ['terminal', 'TERMINAL', '#020d05', '#06200d', '#33ff66', '#a8ff3e', '#b8ffcc'],
+  ['amber', 'AMBER CRT', '#140c02', '#2a1a05', '#ffb000', '#ffd57a', '#ffcf6b'],
+  ['sunset', 'SUNSET', '#2d1428', '#45203d', '#ff7b54', '#ffd56b', '#ffeede'],
+  ['lava', 'LAVA', '#1a0a08', '#2e1410', '#ff4d2e', '#ffb627', '#ffe9dc'],
+  ['ocean', 'OCEAN', '#0b1b2b', '#13304a', '#4fc3f7', '#ffd166', '#e6f4ff'],
+  ['ice', 'ICE', '#0e1a24', '#1a2e3d', '#9be7ff', '#ff8fab', '#eaf8ff'],
+  ['forest', 'FOREST', '#10190f', '#1f2e1c', '#9ccc65', '#ffca28', '#edf5e1'],
+  ['midnight', 'MIDNIGHT', '#14141f', '#23233a', '#b48cff', '#5df29a', '#f4f4ee'],
+  ['mono', 'MONO', '#111111', '#222222', '#ffffff', '#ffcc00', '#eeeeee'],
+  ['paper', 'PAPER', '#e6dccb', '#f6efe2', '#e4572e', '#1f8a70', '#2b2118']
+];
+
+const themePresets = {};
+THEME_LIST.forEach(([key, , bg, panel, accent, accent2, text]) => {
+  themePresets[key] = { '--bg': bg, '--panel': panel, '--accent': accent, '--accent2': accent2, '--text': text };
+});
 
 /* ---------- HELPERS ---------- */
 
@@ -30,8 +30,19 @@ const formatTime = (seconds) => {
   return String(min).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
 };
 
-const setStatus = (text) => {
-  document.querySelector('#status').textContent = text;
+// Durum mesajı. kind = 'error' ise kırmızı yazar, durum çubuğu titrer ve "bzzt" sesi çalar.
+let statusTimer = null;
+const setStatus = (text, kind) => {
+  const status = document.querySelector('#status');
+  status.textContent = text;
+  status.classList.toggle('error', kind === 'error');
+  animateEl(status, 'status-type', 260); // daktilo gibi yazılsın
+  if (kind === 'error') {
+    playSound('error');
+    animateEl(document.querySelector('.statusbar'), 'shake', 320);
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => status.classList.remove('error'), 1800);
+  }
 };
 
 // Kullanıcı bir kutuya yazı yazıyorsa klavye kısayollarını çalıştırma
@@ -84,22 +95,103 @@ const initTheme = () => {
     });
   });
 
-  const presetButtons = document.querySelectorAll('.preset');
-  presetButtons.forEach((button) => {
-    button.addEventListener('click', () => {
-      theme = { ...themePresets[button.dataset.preset] };
-      applyTheme(theme);
-      saveTheme(theme);
-      setStatus('THEME: ' + button.textContent);
+  // Hazır tema kartları: her kartta temanın renk paleti
+  const grid = document.querySelector('#presetGrid');
+  const markActive = () => {
+    grid.querySelectorAll('.preset-card').forEach((card) => {
+      const preset = themePresets[card.dataset.preset];
+      const same = Object.keys(preset).every((v) => preset[v].toLowerCase() === String(theme[v]).toLowerCase());
+      card.classList.toggle('active', same);
     });
+  };
+  THEME_LIST.forEach(([key, name, bg, panel, accent, accent2, text]) => {
+    const card = document.createElement('button');
+    card.classList.add('preset-card');
+    card.dataset.preset = key;
+    card.title = name;
+    card.style.background = bg;
+    card.innerHTML = `
+      <span class="preset-swatches">
+        <i style="background:${panel}"></i><i style="background:${accent}"></i><i style="background:${accent2}"></i>
+      </span>
+      <span class="preset-name" style="color:${text}">${name}</span>
+    `;
+    card.addEventListener('click', () => {
+      playSound('theme');
+      // ekran piksellerle kapanır, tam kapalıyken yeni tema uygulanır, sonra açılır
+      pixelWipe(() => {
+        theme = { ...themePresets[key] };
+        applyTheme(theme);
+        saveTheme(theme);
+        markActive();
+      });
+      setStatus('THEME: ' + name);
+    });
+    grid.appendChild(card);
   });
+  markActive();
+
+  colorInputs.forEach((input) => input.addEventListener('input', markActive));
 
   document.querySelector('#resetTheme').addEventListener('click', () => {
     localStorage.removeItem('pixelEditTheme');
-    theme = { ...themePresets.neon };
-    applyTheme(theme);
+    playSound('theme');
+    pixelWipe(() => {
+      theme = { ...themePresets.neon };
+      applyTheme(theme);
+      markActive();
+    });
     setStatus('THEME RESET');
   });
+};
+
+// THEME sekmesindeki FEEDBACK ayarları (juice.js'teki uiPrefs)
+const initUiPrefsPanel = () => {
+  const sounds = document.querySelector('#prefSounds');
+  const volume = document.querySelector('#prefVolume');
+  const volumeLabel = document.querySelector('#prefVolumeLabel');
+  const animations = document.querySelector('#prefAnimations');
+  const cursor = document.querySelector('#prefCursor');
+  const crt = document.querySelector('#prefCrt');
+
+  const fill = () => {
+    sounds.checked = uiPrefs.sounds;
+    volume.value = uiPrefs.volume;
+    volume.disabled = !uiPrefs.sounds;
+    volumeLabel.textContent = uiPrefs.volume + '%';
+    animations.checked = uiPrefs.animations;
+    cursor.checked = uiPrefs.pixelCursor;
+    crt.checked = uiPrefs.crt;
+  };
+  const changed = () => {
+    saveUiPrefs();
+    applyUiPrefs();
+    fill();
+  };
+
+  sounds.addEventListener('change', () => {
+    uiPrefs.sounds = sounds.checked;
+    changed();
+    playSound('add'); // açınca nasıl duyulduğunu hemen duy
+  });
+  volume.addEventListener('input', () => {
+    uiPrefs.volume = Number(volume.value);
+    changed();
+  });
+  volume.addEventListener('change', () => playSound('add')); // bırakınca örnek ses
+  animations.addEventListener('change', () => {
+    uiPrefs.animations = animations.checked;
+    changed();
+  });
+  cursor.addEventListener('change', () => {
+    uiPrefs.pixelCursor = cursor.checked;
+    changed();
+  });
+  crt.addEventListener('change', () => {
+    uiPrefs.crt = crt.checked;
+    changed();
+  });
+  fill();
 };
 
 /* ---------- STATE ---------- */
@@ -208,24 +300,28 @@ const record = (action) => {
 
 const undo = () => {
   if (!undoStack.length) {
-    setStatus('NOTHING TO UNDO');
+    setStatus('NOTHING TO UNDO', 'error');
     return;
   }
   redoStack.push(takeSnapshot());
   restoreSnapshot(undoStack.pop());
   updateHistoryButtons();
   setStatus('UNDO');
+  playSound('undo');
+  animateEl(document.querySelector('#trackArea'), 'timeline-flash', 300);
 };
 
 const redo = () => {
   if (!redoStack.length) {
-    setStatus('NOTHING TO REDO');
+    setStatus('NOTHING TO REDO', 'error');
     return;
   }
   undoStack.push(takeSnapshot());
   restoreSnapshot(redoStack.pop());
   updateHistoryButtons();
   setStatus('REDO');
+  playSound('redo');
+  animateEl(document.querySelector('#trackArea'), 'timeline-flash', 300);
 };
 
 const clearHistory = () => {
@@ -299,6 +395,7 @@ const createMediaItem = (src) => {
     e.stopPropagation();
     appendSource(src);
   });
+  animateEl(item, 'pop-in', 320); // listeye kayarak girsin
   item.querySelector('.media-remove').addEventListener('click', (e) => {
     e.stopPropagation();
     removeSource(src);
@@ -337,6 +434,7 @@ const removeSource = (src) => {
   if (used.length && !confirm(`"${src.name}" is used in ${used.length} clip(s) on the timeline.\nRemove the video and those clips?`)) {
     return;
   }
+  const shapes = used.map(clipShape).filter(Boolean);
   record(() => {
     mediaClips = mediaClips.filter((c) => c.sourceId !== src.id);
     setSourceRemoved(src, true);
@@ -346,6 +444,8 @@ const removeSource = (src) => {
   fillInspector();
   syncMedia(true);
   setStatus(`REMOVED: ${src.name}`);
+  playSound('remove');
+  shapes.forEach((shape) => shatterFx(shape.rect, shape.color));
 };
 
 // Videodan küçük bir kare yakalayıp medya listesinde göster
@@ -446,16 +546,28 @@ const makeRoom = (type, point, len) => {
 // Kaynağın tamamını timeline'da "point" anına yerleştir (video + ses klibi)
 const insertSourceAt = (src, point) => {
   const len = src.duration;
+  const added = [];
   record(() => {
     ['video', 'audio'].forEach((type) => {
       makeRoom(type, point, len);
       const clip = { id: nextId++, type, sourceId: src.id, start: point, end: point + len, in: 0 };
+      added.push(clip.id);
       mediaClips.push(type === 'audio' ? { ...clip, ...AUDIO_DEFAULTS } : clip);
     });
   });
+  markLanded(added); // yeni klipler yukarıdan düşüp otursun
   buildTracks();
+  if (timeline.fit) fitZoom(); // hepsi görünsün
   syncMedia(true);
   setStatus(`ADDED: ${src.name}`);
+  playSound('add');
+  // klip oturduğu anda altından toz kalksın
+  setTimeout(() => {
+    const el = clipEl(added[0]);
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    dustFx(rect.left, rect.bottom, rect.width);
+  }, LAND_MS * 0.55);
 };
 
 // Timeline'ın sonuna ekle
@@ -475,14 +587,11 @@ const importSource = async ({ name, path, url }) => {
       startTimeline();
     }
     createMediaItem(src);
-    appendSource(src);
+    appendSource(src); // sona ekler (gerekirse timeline'ı sığdırır)
     analyzeSource(src); // beklemeden: hazır olunca timeline'a çizilir
-    if (timeline.fit) {
-      fitZoom(); // yeni video eklenince hepsi görünsün
-    }
     return src;
   } catch (error) {
-    setStatus('IMPORT FAILED');
+    setStatus('IMPORT FAILED', 'error');
     alert(error.message);
     return null;
   }
@@ -766,9 +875,31 @@ const buildRuler = (width) => {
 };
 
 // Bir klibin timeline'daki kutusunu oluştur (yazı, video, ses için ortak)
+// Yeni eklenen kliplerin "düşüp oturma" animasyonu için eklenme zamanları
+const landedAt = new Map();
+const LAND_MS = 420;
+const markLanded = (ids) => {
+  const now = performance.now();
+  ids.forEach((id) => landedAt.set(id, now));
+};
+
+const clipEl = (id) => document.querySelector(`.clip[data-clip-id="${id}"]`);
+
 const makeClipEl = (clip, label, extraClass) => {
   const el = document.createElement('div');
   el.classList.add('clip');
+  el.dataset.clipId = clip.id;
+  // timeline sık yeniden çizildiği için animasyon kaldığı yerden devam etsin (negatif gecikme)
+  const landed = landedAt.get(clip.id);
+  if (landed && uiPrefs.animations) {
+    const elapsed = performance.now() - landed;
+    if (elapsed < LAND_MS) {
+      el.classList.add('clip-land');
+      el.style.animationDelay = `${-elapsed}ms`;
+    } else {
+      landedAt.delete(clip.id);
+    }
+  }
   if (extraClass) el.classList.add(extraClass);
   el.classList.toggle('selected', clip.id === selectedId);
   el.style.left = clip.start * timeline.pps + 'px';
@@ -989,13 +1120,35 @@ const splitAtPlayhead = () => {
   const t = timeline.time;
   const selected = findClip(selectedId);
   const targets = selected ? [selected] : [...textClips, ...mediaClips].filter((c) => t > c.start && t < c.end);
-  let count = 0;
+  let done = [];
   record(() => {
-    count = targets.filter((clip) => splitClip(clip, t)).length;
+    done = targets.filter((clip) => splitClip(clip, t));
   });
-  setStatus(count ? `CUT ${count} CLIP(S)` : 'NOTHING TO CUT HERE');
   buildTracks();
   syncMedia(true);
+  if (done.length) {
+    setStatus(`CUT ${done.length} CLIP(S)`);
+    playSound('cut');
+    done.forEach((clip) => cutEffect(clip, t));
+  } else {
+    setStatus('NOTHING TO CUT HERE', 'error');
+  }
+};
+
+// Kesim noktasında piksel "slash" (klibin bulunduğu kanalın yüksekliğinde)
+const cutEffect = (clip, t) => {
+  const el = clipEl(clip.id);
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  const x = getContent().getBoundingClientRect().left + t * timeline.pps;
+  slashFx(x, rect.top, rect.bottom);
+};
+
+// Klibin ekrandaki yeri ve rengi (silinmeden önce, piksellere ayırmak için)
+const clipShape = (clip) => {
+  const el = clipEl(clip.id);
+  if (!el) return null;
+  return { rect: el.getBoundingClientRect(), color: getComputedStyle(el).backgroundColor };
 };
 
 const deleteSelected = () => {
@@ -1003,6 +1156,7 @@ const deleteSelected = () => {
   if (!clip) {
     return;
   }
+  const shape = clipShape(clip);
   record(() => {
     textClips = textClips.filter((c) => c !== clip);
     mediaClips = mediaClips.filter((c) => c !== clip);
@@ -1012,6 +1166,8 @@ const deleteSelected = () => {
   buildTracks();
   syncMedia(true);
   setStatus(clip.type === 'text' ? 'TEXT DELETED' : clip.type.toUpperCase() + ' CLIP DELETED');
+  playSound('remove');
+  if (shape) shatterFx(shape.rect, shape.color);
 };
 
 // Video/ses klibi bırakıldığı yerde başka kliplerin üstüne geliyorsa nereye girecek?
@@ -1123,6 +1279,7 @@ const setSnap = (on) => {
   document.querySelector('#snapBtn').classList.toggle('active', on);
   localStorage.setItem('pixelEditSnap', on ? '1' : '0');
   setStatus(on ? 'SNAP ON' : 'SNAP OFF');
+  playSound('click');
 };
 
 // Klip üzerinde mouse: CUT aracıyla böl, SELECT aracıyla kaydır / kenarından kısalt-uzat
@@ -1138,9 +1295,15 @@ const onClipMouseDown = (e, clip) => {
     record(() => {
       ok = splitClip(clip, t);
     });
-    setStatus(ok ? 'CUT' : 'TOO CLOSE TO CLIP EDGE');
     buildTracks();
     syncMedia(true);
+    if (ok) {
+      setStatus('CUT');
+      playSound('cut');
+      cutEffect(clip, t);
+    } else {
+      setStatus('TOO CLOSE TO CLIP EDGE', 'error');
+    }
     return;
   }
 
@@ -1170,10 +1333,13 @@ const onClipMouseDown = (e, clip) => {
   const orig = { start: clip.start, end: clip.end, in: clip.in };
   const len = orig.end - orig.start;
   let insert = null;
+  let moved = false;
+  let lastSnap = null; // aynı noktaya yapışırken sesi tekrar tekrar çalma
 
   const onMove = (moveEvent) => {
     const dt = (moveEvent.clientX - startX) / timeline.pps;
     let snapAt = null;
+    moved = true;
 
     if (mode === 'move') {
       // serbestçe kaydır (diğer kliplerin üstünden geçebilir); başı ya da sonu yakın bir kenara yapışır
@@ -1215,7 +1381,13 @@ const onClipMouseDown = (e, clip) => {
     }
     // sınırlar yüzünden yapışma gerçekleşmediyse çizgiyi gösterme
     const edges = [clip.start, clip.end];
-    showSnapLine(snapAt != null && edges.some((e) => Math.abs(e - snapAt) < 1e-6) ? snapAt : null);
+    const snapped = snapAt != null && edges.some((e) => Math.abs(e - snapAt) < 1e-6) ? snapAt : null;
+    showSnapLine(snapped);
+    if (snapped != null && snapped !== lastSnap) {
+      playSound('snap');
+      animateEl(document.querySelector('#snapLine'), 'snap-pop', 200);
+    }
+    lastSnap = snapped;
     buildTracks();
     if (mode === 'move' && isMedia) {
       // sürüklenen klip en üstte görünsün, girecek yer çizgiyle gösterilsin
@@ -1239,6 +1411,15 @@ const onClipMouseDown = (e, clip) => {
     buildTracks();
     syncMedia(true);
     pushHistory(before);
+    // bırakınca "küt" sesi (sadece kaydırınca; kısaltırken değil), araya girdiyse toz
+    if (moved && mode === 'move' && clip.start !== orig.start) {
+      playSound('move');
+      const el = clipEl(clip.id);
+      if (insert && el) {
+        const rect = el.getBoundingClientRect();
+        dustFx(rect.left, rect.bottom, rect.width);
+      }
+    }
   };
 
   document.addEventListener('mousemove', onMove);
@@ -1252,6 +1433,7 @@ const setTool = (tool) => {
   });
   document.body.classList.toggle('tool-cut', tool === 'cut');
   setStatus('TOOL: ' + tool.toUpperCase());
+  playSound('click');
 };
 
 /* --- ZOOM --- */
@@ -2101,7 +2283,7 @@ const fillInspector = () => {
 const addText = () => {
   const video = getRes();
   if (!isReady()) {
-    setStatus('IMPORT A VIDEO FIRST');
+    setStatus('IMPORT A VIDEO FIRST', 'error');
     return;
   }
 
@@ -2129,7 +2311,11 @@ const addText = () => {
   record(() => {
     textClips.push(clip);
   });
+  markLanded([clip.id]);
   selectClip(clip.id);
+  playSound('text');
+  const el = clipEl(clip.id);
+  if (el) sparkleFx(el.getBoundingClientRect());
 
   // font ilk kez kullanılıyorsa yüklenince yazıyı yeniden çiz
   document.fonts.load(`${clip.weight} 20px "${clip.font}"`).then(() => {
@@ -2485,6 +2671,7 @@ const runExport = async (outPath) => {
 
   showExportState({ title: 'RENDERING...' });
   setStatus('EXPORTING...');
+  playSound('start');
   exportRunning = true;
   const result = await window.pixelEdit.exportVideo(job);
   exportRunning = false;
@@ -2494,23 +2681,25 @@ const runExport = async (outPath) => {
     document.querySelector('#exportReveal').hidden = false;
     showExportState({ title: 'DONE!', progress: 1, detail: result.outPath, done: true });
     setStatus('EXPORTED: ' + result.outPath.split('/').pop());
+    playSound('done');
+    confettiFx();
   } else if (result.cancelled) {
     showExportState({ title: 'CANCELLED', progress: 0, detail: '', done: true });
     setStatus('EXPORT CANCELLED');
   } else {
     showExportState({ title: 'EXPORT FAILED', detail: result.error, done: true });
-    setStatus('EXPORT FAILED');
+    setStatus('EXPORT FAILED', 'error');
   }
   return result;
 };
 
 const startExport = async () => {
   if (!timeline.duration) {
-    setStatus('IMPORT A VIDEO FIRST');
+    setStatus('IMPORT A VIDEO FIRST', 'error');
     return;
   }
   if (sources.some((src) => !src.removed && !src.path)) {
-    setStatus('CANNOT FIND A SOURCE FILE ON DISK');
+    setStatus('CANNOT FIND A SOURCE FILE ON DISK', 'error');
     return;
   }
   const baseName = projectPath ? getProjectName() : (sources.find((src) => !src.removed) || sources[0]).name.replace(/\.[^.]+$/, '');
@@ -2584,11 +2773,11 @@ const buildProjectData = () => {
 
 const saveProject = async (saveAs = false) => {
   if (!isReady()) {
-    setStatus('NOTHING TO SAVE');
+    setStatus('NOTHING TO SAVE', 'error');
     return false;
   }
   if (sources.some((src) => !src.removed && !src.path)) {
-    setStatus('CANNOT FIND A SOURCE FILE ON DISK');
+    setStatus('CANNOT FIND A SOURCE FILE ON DISK', 'error');
     return false;
   }
   const baseName = projectPath ? getProjectName() : (sources.find((src) => !src.removed) || sources[0]).name.replace(/\.[^.]+$/, '');
@@ -2603,6 +2792,11 @@ const saveProject = async (saveAs = false) => {
   projectPath = result.filePath;
   markSaved();
   setStatus('SAVED: ' + projectPath.split('/').pop());
+  playSound('save');
+  const nameEl = document.querySelector('#projectName');
+  const rect = nameEl.getBoundingClientRect();
+  ringFx(rect.left + rect.width / 2, rect.top + rect.height / 2);
+  animateEl(nameEl, 'pulse', 420);
   return true;
 };
 
@@ -2616,7 +2810,7 @@ const openProject = async (filePath) => {
     return;
   }
   if (result.error) {
-    setStatus('OPEN FAILED');
+    setStatus('OPEN FAILED', 'error');
     alert(result.error);
     refreshStartScreen();
     return;
@@ -2630,7 +2824,7 @@ const openProject = async (filePath) => {
       setStatus(`VIDEO NOT FOUND: ${src.name} - PLEASE LOCATE IT`);
       const located = await window.pixelEdit.locateVideo(src.name);
       if (!located) {
-        setStatus('OPEN CANCELLED: VIDEO NOT FOUND');
+        setStatus('OPEN CANCELLED: VIDEO NOT FOUND', 'error');
         return;
       }
       src.path = located.sourcePath;
@@ -2644,7 +2838,7 @@ const openProject = async (filePath) => {
     sources = await Promise.all(result.sources.map((src) => loadSource(src)));
   } catch (error) {
     clearProject();
-    setStatus('OPEN FAILED');
+    setStatus('OPEN FAILED', 'error');
     alert(error.message);
     return;
   }
@@ -2682,6 +2876,7 @@ const openProject = async (filePath) => {
   syncMedia(true);
   markSaved();
   setStatus('OPENED: ' + projectPath.split('/').pop());
+  playSound('open');
 };
 
 // Yeni, boş proje (kaydedilmemiş iş varsa sor)
@@ -2956,6 +3151,7 @@ const openMenu = (button) => {
   if (MENU_OPENERS[id]) MENU_OPENERS[id]();
   document.querySelector('#' + id).hidden = false;
   button.classList.add('open');
+  playSound('click');
 };
 
 const initMenus = () => {
@@ -3287,7 +3483,9 @@ const initPanels = () => {
 /* ---------- START ---------- */
 
 const init = () => {
+  initJuice();
   initTheme();
+  initUiPrefsPanel();
   initResize();
   initPanels();
   initMedia();

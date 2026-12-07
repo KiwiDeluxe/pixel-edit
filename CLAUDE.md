@@ -96,6 +96,15 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
 - Medya listesinden video silme (X): timeline'da kullanılıyorsa confirm ile klipleriyle birlikte; geri alınabilir (`removeSource`, `setSourceRemoved`; kaynak gizlenir, yok edilmez).
 - Menüler: genel sistem (`data-menu` buton + `.dropdown`, `MENU_ACTIONS`, `MENU_OPENERS`, menü çubuğunda hover ile geçiş).
   EDIT (undo/redo/split/delete/araçlar/snap), VIEW (zoom, Project Size, Theme, Reset Panel Layout), HELP (Keyboard Shortcuts = `?` tuşu, About; `#helpModal`).
+- JUICE (`juice.js`, script.js'ten önce yüklenir): aksiyonlara kısa pikselli animasyon + 8-bit ses (hepsi < 0.5 sn). Kullanıcı bunu uygulamanın ayırt edici özelliği olarak istedi.
+  Sesler Web Audio ile kodla üretilir (`SOUNDS`, `tone`, `noise`, `playSound(name)`): cut, add, remove, text, move, snap, undo, redo, save, error, start, done, click, theme, open.
+  Animasyonlar tam ekran `#fxLayer` canvas'ında parçacıklar (`addFx`, `spawnParticles`): slashFx (kesme), dustFx (ekleme/taşıma), shatterFx (silme), sparkleFx (yazı),
+  ringFx (kaydet), confettiFx (export bitti), pixelWipe (tema değişimi; tema setTimeout ile garanti uygulanır). DOM animasyonları `animateEl(el, sınıf)`:
+  clip-land (yeni klip düşüp oturur; `markLanded`, negatif animation-delay ile yeniden çizimde devam eder), status-type, shake (hata), pulse, pop-in, timeline-flash, snap-pop;
+  menüler/pencereler steps() ile açılır. `setStatus(text, 'error')` = kırmızı + titreme + hata sesi.
+  Ayarlar THEME sekmesinde FEEDBACK: UI sounds + volume, UI animations, pixel cursor (SVG piksel ok imleci), CRT scanlines (`uiPrefs`, localStorage `pixelEditUiPrefs`).
+- Temalar: 15 hazır tema (`THEME_LIST`: neon, synthwave, vapor, retroblue, gameboy, terminal, amber, sunset, lava, ocean, ice, forest, midnight, mono, paper=açık tema),
+  THEME sekmesinde palet kartları (`#presetGrid`). Sabit beyaz tonlar yerine color-mix(var(--text)) kullan ki açık temada da okunsun.
 - Git: private GitHub repo (KiwiDeluxe/pixel-edit), SSH ile push.
 - Timeline düzenleme: oynatıcı artık timeline'ın kendi saatiyle çalışıyor (`timeline` objesi, `tick`, `syncMedia`).
   Video ve ses ayrı klipler (`mediaClips`: {type, sourceId, start, end, in}).
@@ -116,7 +125,7 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   Yazılar şimdilik sadece hafızada (kaydedilmiyor), export henüz yok.
 
 ## Sıradaki işler
-1. Kullanıcının efekt geri bildirimi (beğenmediklerini çıkar / ayarla).
+1. Kullanıcının efekt / animasyon / ses geri bildirimi (beğenmediklerini çıkar / ayarla).
 2. Whisper otomatik altyazı (önerilen sıradaki büyük iş), TTS, bitcrusher, video efektleri (pikselize/palet/CRT), GIF export, paketleme (.dmg).
 
 ## Kod stili

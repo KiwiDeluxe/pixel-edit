@@ -266,11 +266,8 @@
     <!-- THEME TAB -->
     <div class="panel-body tab-content" data-tab="theme" hidden>
       <p class="section-title">PRESETS</p>
-      <div class="presets">
-        <button class="btn preset" data-preset="neon">NEON</button>
-        <button class="btn preset" data-preset="gameboy">GAMEBOY</button>
-        <button class="btn preset" data-preset="mono">MONO</button>
-      </div>
+      <!-- hazır tema kartları JS ile doluyor -->
+      <div class="preset-grid" id="presetGrid"></div>
 
       <p class="section-title">CUSTOM</p>
       <div class="color-row">
@@ -295,6 +292,29 @@
       </div>
 
       <button class="btn btn-full" id="resetTheme">RESET THEME</button>
+
+      <p class="section-title feedback-title">FEEDBACK</p>
+      <label class="check-row">
+        <input type="checkbox" id="prefSounds">
+        <span>UI sounds</span>
+      </label>
+      <div class="prop-row">
+        <span>Sound volume</span>
+        <span class="prop-value" id="prefVolumeLabel"></span>
+      </div>
+      <input type="range" class="range-input" id="prefVolume" min="0" max="100" step="5">
+      <label class="check-row">
+        <input type="checkbox" id="prefAnimations">
+        <span>UI animations</span>
+      </label>
+      <label class="check-row">
+        <input type="checkbox" id="prefCursor">
+        <span>Pixel mouse cursor</span>
+      </label>
+      <label class="check-row">
+        <input type="checkbox" id="prefCrt">
+        <span>CRT scanlines</span>
+      </label>
     </div>
   </aside>
 
@@ -397,6 +417,10 @@
     <span>PIXEL EDIT v0.1</span>
   </footer>
 
+  <!-- animasyon katmanı: her şeyin üstünde, tıklamaları engellemez -->
+  <canvas id="fxLayer"></canvas>
+
+  <script src="juice.js"></script>
   <script src="script.js"></script>
 </body>
 </html>
