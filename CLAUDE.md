@@ -83,6 +83,19 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   Kalite: pop/shrink'te sprite esnetilmez, o boyutta yeniden çizilir (kare pikseller); slide yazının kutusuna göre tam ekran dışından gelir/çıkar;
   rainbow harf başına renk (sprite'ta `colors`); glitch v2 = RGB split + dikey sarsıntı + dilim kayması + renkli veri blokları; dissolve = `dissolveSprite`.
   Export: `renderTextLayers` -> hareketsiz kısım tek PNG (still), efektli kısım 30fps PNG dizisi (seq, FFmpeg'e -framerate ile girer, setpts ile kaydırılır).
+- Snap (mıknatıs): klip kaydırma/kısaltma ve medya bırakma 0'a, playhead'e, diğer kliplerin başı/sonuna yapışır (`findSnap`, ekranda 10px = `SNAP_PX`).
+  Yapışınca `#snapLine` görünür. SNAP butonu / N tuşu, tercih localStorage `pixelEditSnap` (varsayılan açık).
+- Proje boyutu: önizlemedeki boyut etiketi (`#videoInfo`) / VIEW > Project Size: MATCH FIRST VIDEO, 16:9, 9:16, 1:1, 4:5, 4:3 (`changeResolution`).
+  Yazı boyutları kısa kenara göre orantılanır. Undo snapshot'ı artık `res` ve `removed` (silinen videolar) da içeriyor.
+- Ses: ses kliplerinde volume (0-200%), fadeIn, fadeOut (`AUDIO_DEFAULTS`, `audioProps`, `gainAt`). Önizlemede her kaynağın <audio>'su Web Audio GainNode'dan geçer
+  (`connectAudio`; syncMedia her karede kazancı ayarlar). Export'ta volume + afade (`audioAdjust`, exporter.js). Bölünce fadeIn soldaki, fadeOut sağdaki parçada kalır.
+  Inspector'daki sekme artık CLIP: video/ses klibi seçilince `#mediaProps` (ses klibinde VOLUME / FADE IN / FADE OUT).
+- Timeline görselleri: `media-analysis.js` FFmpeg ile kareler (JPEG, en fazla 120) ve ses dalgası (saniyede 100 ölçüm) çıkarır (IPC media:thumbnails / media:peaks).
+  `analyzeSource` import/açılışta arka planda çalışır; kliplerde canvas (`getClipCanvas`, önbellek `clipCanvasCache`): video = kare şeridi, ses = dalga + beyaz ses seviyesi/fade çizgisi.
+  Sesi olmayan videonun ses klibi "NO AUDIO" (soluk, çizgili).
+- Medya listesinden video silme (X): timeline'da kullanılıyorsa confirm ile klipleriyle birlikte; geri alınabilir (`removeSource`, `setSourceRemoved`; kaynak gizlenir, yok edilmez).
+- Menüler: genel sistem (`data-menu` buton + `.dropdown`, `MENU_ACTIONS`, `MENU_OPENERS`, menü çubuğunda hover ile geçiş).
+  EDIT (undo/redo/split/delete/araçlar/snap), VIEW (zoom, Project Size, Theme, Reset Panel Layout), HELP (Keyboard Shortcuts = `?` tuşu, About; `#helpModal`).
 - Git: private GitHub repo (KiwiDeluxe/pixel-edit), SSH ile push.
 - Timeline düzenleme: oynatıcı artık timeline'ın kendi saatiyle çalışıyor (`timeline` objesi, `tick`, `syncMedia`).
   Video ve ses ayrı klipler (`mediaClips`: {type, sourceId, start, end, in}).
@@ -103,8 +116,8 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   Yazılar şimdilik sadece hafızada (kaydedilmiyor), export henüz yok.
 
 ## Sıradaki işler
-1. Snap (mıknatıs), timeline klibinde thumbnail/dalga formu, ses seviyesi/fade, medya listesinden kaynak silme, proje çözünürlüğünü değiştirme, EDIT/VIEW/HELP menüleri.
-2. Kullanıcının efekt geri bildirimi (beğenmediklerini çıkar / ayarla), sonra Whisper altyazı, TTS, bitcrusher.
+1. Kullanıcının efekt geri bildirimi (beğenmediklerini çıkar / ayarla).
+2. Whisper otomatik altyazı (önerilen sıradaki büyük iş), TTS, bitcrusher, video efektleri (pikselize/palet/CRT), GIF export, paketleme (.dmg).
 
 ## Kod stili
 - JS: arrow function'lar, `document.querySelector`, `forEach`, işleri `initTheme`, `initMedia` gibi ayrı init fonksiyonlarına bölüp en sonda tek `init()` çağırmak.
