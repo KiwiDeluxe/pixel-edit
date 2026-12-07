@@ -194,6 +194,7 @@ const analyzeSource = async (src) => {
   });
   src.peaks = { ...peaks, max: max || 1 };
   buildTracks();
+  if (src.kind === 'voice') return; // sadece ses: kare yok
 
   const thumbs = await window.pixelEdit.getThumbnails(src.path, src.duration);
   const images = await Promise.all(
@@ -203,15 +204,12 @@ const analyzeSource = async (src) => {
   buildTracks();
 };
 
-const buildTextTrack = () => {
-  const track = document.querySelector('#textTrack');
-  track.innerHTML = '';
-
-  // Aynı anda görünen klipler üst üste binmesin diye her klibe bir "şerit" ver:
-  // klip, kendinden önce biten ilk şeride yerleşir, yoksa yeni şerit açılır.
+// Aynı anda duran klipler üst üste binmesin diye her klibe bir "şerit" ver:
+// klip, kendinden önce biten ilk şeride yerleşir, yoksa yeni şerit açılır.
+const assignLanes = (clips) => {
   const laneEnds = [];
   const lanes = new Map();
-  [...textClips].sort((a, b) => a.start - b.start).forEach((clip) => {
+  [...clips].sort((a, b) => a.start - b.start).forEach((clip) => {
     let lane = laneEnds.findIndex((end) => end <= clip.start);
     if (lane === -1) {
       lane = laneEnds.length;
@@ -219,27 +217,64 @@ const buildTextTrack = () => {
     laneEnds[lane] = clip.end;
     lanes.set(clip.id, lane);
   });
-  const laneH = 100 / Math.max(1, laneEnds.length);
+  return { lanes, count: Math.max(1, laneEnds.length) };
+};
 
-  // şerit başına 24px; T1 kanalı ve soldaki etiketi birlikte büyüsün
-  const trackH = Math.max(48, laneEnds.length * 24) + 'px';
+// Şeritli kanalın yüksekliği: şerit başına laneH px; kanal ve soldaki etiketi birlikte büyüsün
+const sizeLanedTrack = (track, label, count, minH, laneH) => {
+  const trackH = Math.max(minH, count * laneH) + 'px';
   track.style.height = trackH;
-  document.querySelector('.track-label').style.height = trackH;
+  label.style.height = trackH;
+};
+
+const placeInLane = (el, lane, count) => {
+  const laneH = 100 / count;
+  el.style.top = `calc(${lane * laneH}% + 3px)`;
+  el.style.height = `calc(${laneH}% - 6px)`;
+};
+
+const buildTextTrack = () => {
+  const track = document.querySelector('#textTrack');
+  track.innerHTML = '';
+  const { lanes, count } = assignLanes(textClips);
+  sizeLanedTrack(track, document.querySelector('#textLabel'), count, 48, 24);
 
   textClips.forEach((clip) => {
     const el = makeClipEl(clip, clip.text.split('\n')[0], clip.subtitle ? 'clip-text clip-sub' : 'clip-text');
-    el.style.top = `calc(${lanes.get(clip.id) * laneH}% + 3px)`;
-    el.style.height = `calc(${laneH}% - 6px)`;
+    placeInLane(el, lanes.get(clip.id), count);
     track.appendChild(el);
   });
   // SUBS sekmesi açıksa listeyi güncel tut
   if (!document.querySelector('.tab-content[data-tab="subs"]').hidden) refreshSubsList();
 };
 
+// A2 VOICE: yapay zeka sesleri. Yazılar gibi üst üste gelebilir (şeritler), içlerinde ses dalgası
+const buildVoiceTrack = () => {
+  const track = document.querySelector('#voiceTrack');
+  track.innerHTML = '';
+  const clips = mediaClips.filter((clip) => clip.type === 'voice');
+  const { lanes, count } = assignLanes(clips);
+  sizeLanedTrack(track, document.querySelector('#voiceLabel'), count, 40, 36);
+
+  clips.forEach((clip) => {
+    const src = getSource(clip.sourceId) || {};
+    const { volume, crush } = audioProps(clip);
+    const label = `${crush ? '8-BIT ' : ''}VOICE · ${(clip.voiceText || src.name || '').split('\n')[0]}` +
+      (volume !== 100 ? `  ${volume}%` : '');
+    const el = makeClipEl(clip, label, crush ? 'clip-voice clip-crushed' : 'clip-voice');
+    placeInLane(el, lanes.get(clip.id), count);
+    if (src.peaks && src.peaks.hasAudio) {
+      el.classList.add('has-canvas');
+      el.prepend(getClipCanvas(clip, src));
+    }
+    track.appendChild(el);
+  });
+};
+
 const buildTracks = () => {
   if (!isReady()) {
     // proje yok: timeline'ı boşalt
-    ['#textTrack', '#videoTrack', '#audioTrack', '#ruler'].forEach((sel) => {
+    ['#textTrack', '#videoTrack', '#audioTrack', '#voiceTrack', '#ruler'].forEach((sel) => {
       document.querySelector(sel).innerHTML = '';
     });
     return;
@@ -255,6 +290,7 @@ const buildTracks = () => {
   buildTextTrack();
   buildMediaTrack('video');
   buildMediaTrack('audio');
+  buildVoiceTrack();
 };
 
 const selectClip = (id, { keepTab = false } = {}) => {
@@ -279,7 +315,7 @@ const splitClip = (clip, t) => {
   } else {
     // sağ parça, kaynağın da ileri bir noktasından başlar
     right.in = clip.in + (t - clip.start);
-    if (clip.type === 'audio') {
+    if (clip.type === 'audio' || clip.type === 'voice') {
       right.fadeIn = 0;  // fade in baştaki parçada kalır
       clip.fadeOut = 0;  // fade out sondaki parçaya geçer
     }
@@ -493,7 +529,8 @@ const onClipMouseDown = (e, clip) => {
   // Kısaltıp uzatırken video/ses klipleri komşusunun içine giremez
   let minStart = 0;
   let maxEnd = Infinity;
-  if (isMedia) {
+  // (yapay zeka sesleri hariç: onlar yazılar gibi üst üste gelebilir)
+  if (isMedia && clip.type !== 'voice') {
     mediaClips
       .filter((c) => c.type === clip.type && c !== clip)
       .forEach((c) => {
@@ -505,6 +542,10 @@ const onClipMouseDown = (e, clip) => {
   const startX = e.clientX;
   const before = takeSnapshot(); // bırakınca bir şey değiştiyse geçmişe ekle
   const orig = { start: clip.start, end: clip.end, in: clip.in };
+  // yazıyı kaydırınca onu okuyan yapay zeka sesleri de beraber kayar (senkron kalsın)
+  const linked = clip.type === 'text'
+    ? mediaClips.filter((c) => c.type === 'voice' && c.textId === clip.id).map((c) => ({ c, start: c.start, end: c.end }))
+    : [];
   const len = orig.end - orig.start;
   let insert = null;
   let moved = false;
@@ -525,6 +566,11 @@ const onClipMouseDown = (e, clip) => {
       }
       clip.start = Math.max(0, start);
       clip.end = clip.start + len;
+      const shift = Math.max(clip.start - orig.start, -Math.min(...linked.map((l) => l.start), Infinity));
+      linked.forEach((l) => {
+        l.c.start = l.start + shift;
+        l.c.end = l.end + shift;
+      });
     } else if (mode === 'left') {
       let raw = orig.start + dt;
       const snap = findSnap([raw], clip);
@@ -563,7 +609,7 @@ const onClipMouseDown = (e, clip) => {
     }
     lastSnap = snapped;
     buildTracks();
-    if (mode === 'move' && isMedia) {
+    if (mode === 'move' && isMedia && clip.type !== 'voice') {
       // sürüklenen klip en üstte görünsün, girecek yer çizgiyle gösterilsin
       const el = [...track.children].find((child) => child.classList.contains('selected'));
       if (el) el.classList.add('dragging');

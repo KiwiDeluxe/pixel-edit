@@ -28,6 +28,17 @@ const syncMedia = (force = false) => {
   const audioClip = clipAt('audio', timeline.time);
 
   sources.forEach((src) => {
+    if (src.kind === 'voice') {
+      // yapay zeka sesi: kendi kanalında (A2), başka seslerle aynı anda çalabilir
+      const voiceClip = mediaClips.find((c) => c.type === 'voice' && c.sourceId === src.id &&
+        timeline.time >= c.start && timeline.time < c.end) || null;
+      syncElement(src.audio, voiceClip, force);
+      if (voiceClip && src.gain) {
+        src.gain.gain.setTargetAtTime(gainAt(voiceClip, timeline.time), getAudioCtx().currentTime, 0.015);
+        applyCrush(src, voiceClip);
+      }
+      return;
+    }
     const showVideo = !!videoClip && videoClip.sourceId === src.id;
     const playAudio = !!audioClip && audioClip.sourceId === src.id;
     // video klibi olmayan yerde ekran siyah kalsın
@@ -37,6 +48,7 @@ const syncMedia = (force = false) => {
     if (playAudio && src.gain) {
       // küçük bir yumuşatmayla (15ms) yeni kazanca geç: cızırtı olmasın
       src.gain.gain.setTargetAtTime(gainAt(audioClip, timeline.time), getAudioCtx().currentTime, 0.015);
+      applyCrush(src, audioClip);
     }
   });
 };

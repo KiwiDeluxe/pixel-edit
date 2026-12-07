@@ -30,7 +30,7 @@ const isTyping = (el) =>
 
 // Export penceresi açıksa klavye kısayolları çalışmasın
 const isModalOpen = () =>
-  ['#exportModal', '#helpModal', '#subsModal'].some((id) => !document.querySelector(id).hidden);
+  ['#exportModal', '#helpModal', '#subsModal', '#voiceModal'].some((id) => !document.querySelector(id).hidden);
 
 const hexToRgb = (hex) => {
   const n = parseInt(hex.slice(1), 16);

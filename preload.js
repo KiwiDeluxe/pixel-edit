@@ -34,6 +34,14 @@ contextBridge.exposeInMainWorld('pixelEdit', {
     ipcRenderer.on('subs:progress', (event, progress) => callback(progress));
   },
 
+  // yapay zeka sesi (TTS)
+  getVoiceModel: () => ipcRenderer.invoke('voice:model'),
+  speak: (options) => ipcRenderer.invoke('voice:speak', options),
+  cancelSpeak: () => ipcRenderer.invoke('voice:cancel'),
+  onSpeakProgress: (callback) => {
+    ipcRenderer.on('voice:progress', (event, progress) => callback(progress));
+  },
+
   // proje kaydet / aç
   saveProject: (options) => ipcRenderer.invoke('project:save', options),
   openProject: (filePath) => ipcRenderer.invoke('project:open', filePath),

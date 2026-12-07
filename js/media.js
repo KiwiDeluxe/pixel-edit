@@ -59,7 +59,7 @@ const createMediaItem = (src) => {
 // Listede görünen video yoksa "No media yet" yazısını göster
 const refreshMediaEmpty = () => {
   const mediaList = document.querySelector('#mediaList');
-  const anyVisible = sources.some((src) => !src.removed);
+  const anyVisible = sources.some((src) => !src.removed && src.kind !== 'voice');
   let empty = mediaList.querySelector('.empty');
   if (!anyVisible && !empty) {
     empty = document.createElement('p');
@@ -123,28 +123,37 @@ const makeThumbnail = (src) => {
 };
 
 // Bir video dosyasını kaynak olarak yükle; süresi ve boyutu belli olunca biter (Promise)
-const loadSource = ({ id, name, path, url }) =>
+// kind: 'voice' = yapay zeka sesi (sadece ses; medya listesinde görünmez, A2 VOICE kanalında kullanılır)
+const loadSource = ({ id, name, path, url, kind }) =>
   new Promise((resolve, reject) => {
+    const isVoice = kind === 'voice';
     const video = document.createElement('video');
     video.muted = true; // ses ayrı elemandan çalıyor
     video.preload = 'auto';
-    video.src = url;
+    if (!isVoice) video.src = url;
 
     const audio = document.createElement('audio');
     audio.preload = 'auto';
     audio.src = url;
 
     const src = { id, name, path, url, video, audio, duration: 0, width: 0, height: 0, item: null, gain: null };
+    if (isVoice) src.kind = 'voice';
     connectAudio(src);
 
     const finish = () => {
-      src.duration = video.duration;
+      src.duration = isVoice ? audio.duration : video.duration;
       src.width = video.videoWidth;
       src.height = video.videoHeight;
-      document.querySelector('#frame').prepend(video);
+      if (!isVoice) document.querySelector('#frame').prepend(video);
       document.querySelector('#frame').appendChild(audio);
       resolve(src);
     };
+
+    if (isVoice) {
+      audio.addEventListener('loadedmetadata', finish, { once: true });
+      audio.addEventListener('error', () => reject(new Error(`Cannot load "${name}"`)), { once: true });
+      return;
+    }
 
     video.addEventListener('loadedmetadata', () => {
       if (Number.isFinite(video.duration)) {

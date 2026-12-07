@@ -20,6 +20,7 @@ const MENU_ACTIONS = {
   redo: () => redo(),
   split: () => splitAtPlayhead(),
   subs: () => openSubsDialog(),
+  voice: () => openVoiceDialog(),
   delete: () => deleteSelected(),
   tool: (value) => setTool(value),
   snap: () => setSnap(!timeline.snap),

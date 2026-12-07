@@ -19,6 +19,7 @@ const init = () => {
   initMenus();
   initHelp();
   initSubtitles();
+  initVoice();
   initStartScreen();
 };
 

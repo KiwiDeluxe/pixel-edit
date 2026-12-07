@@ -110,6 +110,15 @@ const showExportCancelled = () => {
   return { ok: false, cancelled: true };
 };
 
+// Klibin FFmpeg'e giden bilgileri (ses ayarları + 8-bit efekt dahil)
+const pickClip = (clip) => {
+  const { volume, fadeIn, fadeOut, crush, crushBits, crushRate, crushMix } = audioProps(clip);
+  return {
+    sourceId: clip.sourceId, start: clip.start, end: clip.end, in: clip.in, volume, fadeIn, fadeOut,
+    crush: crush ? { bits: crushBits, rate: crushRate, mix: crushMix / 100 } : null
+  };
+};
+
 // Asıl export: timeline'ı bir "iş" paketine çevirip ana sürece (FFmpeg'e) yolla
 const runExport = async (outPath) => {
   const video = getRes();
@@ -123,13 +132,10 @@ const runExport = async (outPath) => {
   const byTime = (a, b) => a.start - b.start;
   // sadece timeline'da kullanılan videolar FFmpeg'e girdi olarak verilir
   const used = new Set(mediaClips.map((c) => c.sourceId));
-  const pick = (clip) => {
-    const { volume, fadeIn, fadeOut } = audioProps(clip);
-    return { sourceId: clip.sourceId, start: clip.start, end: clip.end, in: clip.in, volume, fadeIn, fadeOut };
-  };
   const jobSources = sources.filter((src) => used.has(src.id)).map(({ id, path }) => ({ id, path }));
-  // çıktı kare hızı: kaynağın en az 48 fps'e ulaşan katı (yazı animasyonları önizlemedeki gibi akıcı olsun)
-  const { outFps } = await window.pixelEdit.getExportFps(jobSources);
+  // çıktı kare hızı: VİDEOLARIN hızının en az 48 fps'e ulaşan katı (yazı animasyonları önizlemedeki gibi akıcı olsun)
+  const videoSources = sources.filter((src) => used.has(src.id) && src.kind !== 'voice').map(({ id, path }) => ({ id, path }));
+  const { outFps } = await window.pixelEdit.getExportFps(videoSources);
   const job = {
     sources: jobSources,
     fps: outFps,
@@ -137,8 +143,9 @@ const runExport = async (outPath) => {
     width: project.width,
     height: project.height,
     duration: timeline.duration,
-    videoClips: mediaClips.filter((c) => c.type === 'video').sort(byTime).map(pick),
-    audioClips: mediaClips.filter((c) => c.type === 'audio').sort(byTime).map(pick),
+    videoClips: mediaClips.filter((c) => c.type === 'video').sort(byTime).map(pickClip),
+    // A1 (videoların sesi) + A2 (yapay zeka sesleri) birlikte karışır
+    audioClips: mediaClips.filter((c) => c.type === 'audio' || c.type === 'voice').sort(byTime).map(pickClip),
     layers: await renderTextLayers(outFps, (progress) => {
       showExportState({ title: `PREPARING TEXT... ${Math.round(progress * 100)}%`, progress });
     })

@@ -36,7 +36,10 @@ const buildProjectData = () => {
     version: PROJECT_VERSION,
     savedAt: new Date().toISOString(),
     resolution: { width: project.width, height: project.height },
-    sources: sources.filter((src) => !src.removed).map(({ id, name, path }) => ({ id, name, path })),
+    // yapay zeka sesleri: sadece timeline'da kullanılanlar (kind: 'voice')
+    sources: sources
+      .filter((src) => !src.removed && (src.kind !== 'voice' || mediaClips.some((c) => c.sourceId === src.id)))
+      .map(({ id, name, path, kind }) => (kind ? { id, name, path, kind } : { id, name, path })),
     mediaClips: clips.media,
     textClips: clips.text,
     nextId,
@@ -91,6 +94,14 @@ const openProject = async (filePath) => {
   hideStartScreen();
   const data = result.project;
 
+  // silinmiş yapay zeka sesleri: klipleriyle birlikte atlanır (sorulmaz, yeniden üretilebilir)
+  const lostVoices = result.sources.filter((src) => src.kind === 'voice' && !src.path);
+  if (lostVoices.length) {
+    const lost = new Set(lostVoices.map((src) => src.id));
+    result.sources = result.sources.filter((src) => !lost.has(src.id));
+    data.mediaClips = data.mediaClips.filter((clip) => !lost.has(clip.sourceId));
+  }
+
   // bulunamayan videoları kullanıcıya buldur
   for (const src of result.sources) {
     if (!src.path) {
@@ -116,7 +127,7 @@ const openProject = async (filePath) => {
     return;
   }
   sources.forEach((src) => {
-    createMediaItem(src);
+    if (src.kind !== 'voice') createMediaItem(src); // sesler medya listesinde görünmez
     analyzeSource(src);
   });
   nextSourceId = Math.max(1, ...sources.map((src) => src.id + 1));

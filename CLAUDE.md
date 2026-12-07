@@ -124,6 +124,24 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   Altyazılar normal yazı klipleri: `subtitle: true`, `words: [{t, s, e}]` (klibin başına göre), karaoke: `karaoke`, `karaokeColor`. Export'ta karaoke kelime başına tek resim.
   ÖNEMLİ: onnxruntime-node package.json `overrides` ile 1.23.2'ye sabit (1.24+ Intel Mac'i desteklemiyor). adm-zip güvenlik için 0.6.1'e override.
   Paketlemede (.dmg) onnxruntime .node dosyaları ve transcriber.js asar dışında (unpacked) olmalı.
+- YAPAY ZEKA SESİ (TTS) + 8-BIT SES (bitcrusher):
+  Model: Supertone/supertonic-3 (ONNX, OpenRAIL, ~400 MB, revision sabit), TR+EN tek modelde, 10 ses (F1-F5, M1-M5).
+  İlk kullanımda uygulama userData/models/supertonic-3'e indirir (`voice.js` downloadModel, .part -> rename, iptal edilebilir).
+  Kullanıcı referansı (Instagram reel sesi: enerjik genç kadın, ~281 Hz, ~197 kelime/dk) -> HYPE hazır ayarı = F2 + %40 F4, +5 yarım ton.
+  Gerçek bir kişinin sesi izinsiz kopyalanmaz; sadece tarz yaklaşıklanır.
+  Ölçüm (i7-7700HQ): ~2x gerçek zamandan hızlı; Whisper geri dinlemede TR/EN ~%0 hata. Ses karıştırma (blend) = stil vektörlerinin karışımı.
+  Dosyalar: `speaker.js` (utilityProcess, KENDİ yazdığımız Supertonic çıkarımı: duration_predictor -> text_encoder -> vector_estimator (steps) -> vocoder;
+  NFKD + harf indeksleri, dil tahmini, ~300 harf parçalama, seed'li rastgelelik, fitTo = süre modeliyle önce ölç, gerekirse hızlan (en fazla 1.6x),
+  sessizlik kırpma, normalize), `voice.js` (ana süreç: indirme, motor, ham f32 -> WAV; perde rubberband=pitch:formant=preserved),
+  `js/voice.js` (AI VOICE penceresi: okunacak satırlar (düzenlenebilir), hazır ayarlar HYPE/NARRATOR/CHIPMUNK/8-BIT BOT, 10 ses, blend, speed, pitch,
+  dil AUTO/TR/EN, kalite BEST=10/FAST=5 adım, fit, one take, 8-bit; PREVIEW; EDIT VOICE ile klibi yerinde yenile; inspector READ ALOUD = seçili kelimeleri okut).
+  Üretilen WAV'lar userData/voices'ta; her biri `kind: 'voice'` kaynağı (medya listesinde görünmez), klipler mediaClips'te `type: 'voice'`
+  (voiceText, textId, voiceSettings) ve A2 VOICE kanalında, yazılar gibi şeritli (`assignLanes`). Yazı kaydırılınca bağlı sesi de kayar.
+  Proje kaydında sadece kullanılan ses kaynakları; açarken dosyası silinmiş ses klipleri sessizce atlanır.
+  8-BIT: ses kliplerinde crush/crushBits/crushRate (Hz)/crushMix (`CRUSH_DEFAULTS`, `CRUSH_PRESETS`); önizlemede AudioWorklet (`js/crusher-worklet.js`,
+  zincir audio -> crusher -> gain), export'ta `exporter.js` `crushSamples` (AYNI hesap; klip önce f32'ye çıkarılıp işlenir, ayrı girdi olur).
+  FFmpeg acrusher KULLANILMAZ (bazı ayarlarda hiç işlemiyor / nan veriyordu). Test: OfflineAudioContext ile worklet = crushSamples birebir.
+  Timeline gövdesi artık dikey kaydırılabilir (çok şerit olunca), varsayılan --bottom-h 300.
 - Git: private GitHub repo (KiwiDeluxe/pixel-edit), SSH ile push.
 - Timeline düzenleme: oynatıcı artık timeline'ın kendi saatiyle çalışıyor (`timeline` objesi, `tick`, `syncMedia`).
   Video ve ses ayrı klipler (`mediaClips`: {type, sourceId, start, end, in}).
@@ -156,14 +174,15 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
 - tests/run.js: test videolarını FFmpeg ile üretir (tests/.fixtures, git'e girmez), sahte kaydet/aç pencereleri (dialogs.saveQueue/openQueue),
   ayrı userData (gerçek ayarlara dokunmaz), setBackgroundThrottling(false). Yardımcılar: js, importFixture, key, drag, waitFor,
   frameColor / countPixels / audioLevel / audioFreq / probe (export edilen videoyu ölçmek için).
-- Specs: 01-basics, 02-media, 03-edit, 04-text, 05-audio, 06-project, 07-export, 08-juice, 09-subtitles.
+- Specs: 01-basics, 02-media, 03-edit, 04-text, 05-audio, 06-project, 07-export, 08-juice, 09-subtitles, 10-voice (ses modeli de tests/.models'e iner).
 - Altyazı testleri macOS `say` ile TR/EN konuşma videosu üretir, doğruluğu kelime hata oranıyla ölçer; FAST modeli kullanır.
   Modeller tests/.models'te saklanır (git'e girmez; ilk çalıştırmada uygulamanın kendi indirme sistemiyle iner).
   BEST modeli de test etmek için: `PIXEL_EDIT_FULL_TESTS=1 npm test -- subtitles` (ilk sefer ~760 MB indirir).
 
 ## Sıradaki işler
 1. Kullanıcının efekt / animasyon / ses geri bildirimi (beğenmediklerini çıkar / ayarla).
-2. TTS (yapay zeka sesi), bitcrusher, video efektleri (pikselize/palet/CRT), GIF export, paketleme (.dmg).
+2. Kullanıcının AI VOICE / 8-bit geri bildirimi.
+3. Video efektleri (pikselize/palet/CRT), GIF export, paketleme (.dmg; onnxruntime .node, speaker.js, transcriber.js asar dışında).
 
 ## Git
 - Commit ve push'u Claude yapar (iş bitip `npm test` geçince). Commit mesajları Türkçe, kısa.

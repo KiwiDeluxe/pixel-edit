@@ -20,23 +20,44 @@ const fillMediaInspector = (clip) => {
     return;
   }
   const src = getSource(clip.sourceId);
-  const isAudio = clip.type === 'audio';
-  panel.querySelector('#mediaTitle').textContent = `${isAudio ? 'AUDIO' : 'VIDEO'} · ${src ? src.name : '?'}`;
-  panel.querySelector('#mediaInfo').textContent =
-    `Length ${(clip.end - clip.start).toFixed(1)}s  ·  from ${clip.in.toFixed(1)}s of the video`;
+  const isVoice = clip.type === 'voice';
+  const isAudio = clip.type === 'audio' || isVoice;
+  panel.querySelector('#mediaTitle').textContent = isVoice ? 'AI VOICE CLIP' : `${clip.type.toUpperCase()} · ${src ? src.name : '?'}`;
+  panel.querySelector('#mediaInfo').textContent = isVoice
+    ? `Length ${(clip.end - clip.start).toFixed(1)}s`
+    : `Length ${(clip.end - clip.start).toFixed(1)}s  ·  from ${clip.in.toFixed(1)}s of the video`;
   panel.querySelector('#audioControls').hidden = !isAudio;
   panel.querySelector('#videoHint').hidden = isAudio;
+  panel.querySelector('#voiceControls').hidden = !isVoice;
+  if (isVoice) {
+    const s = clip.voiceSettings || {};
+    panel.querySelector('#voiceSaid').textContent =
+      `"${clip.voiceText || ''}"` + (s.voice ? `  ·  ${s.voice}${s.blendVoice && s.blend ? ' + ' + s.blendVoice : ''}` : '');
+  }
   if (!isAudio) {
     return;
   }
   const props = audioProps(clip);
   panel.querySelectorAll('[data-mprop]').forEach((input) => {
-    input.value = props[input.dataset.mprop];
-    input.max = input.dataset.mprop === 'volume' ? 200 : Math.min(5, clip.end - clip.start).toFixed(1);
+    const key = input.dataset.mprop;
+    if (input.type === 'checkbox') {
+      input.checked = !!props[key];
+      return;
+    }
+    if (key === 'fadeIn' || key === 'fadeOut') input.max = Math.min(5, clip.end - clip.start).toFixed(1);
+    input.value = props[key];
   });
   panel.querySelector('[data-mlabel="volume"]').textContent = props.volume + '%';
   panel.querySelector('[data-mlabel="fadeIn"]').textContent = props.fadeIn.toFixed(1) + 's';
   panel.querySelector('[data-mlabel="fadeOut"]').textContent = props.fadeOut.toFixed(1) + 's';
+  panel.querySelector('[data-mlabel="crushBits"]').textContent = props.crushBits + ' bit';
+  panel.querySelector('[data-mlabel="crushRate"]').textContent = (props.crushRate / 1000).toFixed(1) + ' kHz';
+  panel.querySelector('[data-mlabel="crushMix"]').textContent = props.crushMix + '%';
+  panel.querySelector('#crushControls').classList.toggle('disabled', !props.crush);
+  panel.querySelectorAll('#crushPresets button').forEach((b) => {
+    const preset = CRUSH_PRESETS[b.dataset.preset];
+    b.classList.toggle('active', props.crush && ['crushBits', 'crushRate', 'crushMix'].every((k) => preset[k] === props[k]));
+  });
 };
 
 const fillInspector = () => {
@@ -134,15 +155,19 @@ const onMediaPropInput = (input) => {
   if (!clip) {
     return;
   }
+  const key = input.dataset.mprop;
   const len = clip.end - clip.start;
-  let value = parseFloat(input.value);
+  let value = input.type === 'checkbox' ? input.checked : parseFloat(input.value);
   if (Number.isNaN(value)) {
     return;
   }
-  if (input.dataset.mprop !== 'volume') {
+  if (key === 'fadeIn' || key === 'fadeOut') {
     value = clamp(value, 0, len); // fade klipten uzun olamaz
   }
-  clip[input.dataset.mprop] = value;
+  // bit ya da örnek hızı oynanınca efekt kendiliğinden açılsın
+  if (key.startsWith('crush') && key !== 'crush') clip.crush = true;
+  clip[key] = value;
+  if (key === 'crush' && value) playSound('theme');
   fillInspector();
   buildTracks();
   syncMedia();
@@ -314,6 +339,25 @@ const initText = () => {
         propBefore = null;
       }
     });
+  });
+
+  // 8-bit hazır ayar düğmeleri
+  Object.entries(CRUSH_PRESETS).forEach(([key, preset]) => {
+    const button = document.createElement('button');
+    button.dataset.preset = key;
+    button.textContent = preset.label;
+    button.addEventListener('click', () => {
+      const clip = mediaClips.find((c) => c.id === selectedId);
+      if (!clip) return;
+      record(() => {
+        Object.assign(clip, { crush: true, crushBits: preset.crushBits, crushRate: preset.crushRate, crushMix: preset.crushMix });
+      });
+      fillInspector();
+      buildTracks();
+      syncMedia();
+      playSound('theme');
+    });
+    document.querySelector('#crushPresets').appendChild(button);
   });
 
   // efekt seçeneklerini listelerden doldur

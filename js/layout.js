@@ -6,7 +6,7 @@
 const defaultLayout = {
   '--left-w': 260,
   '--right-w': 280,
-  '--bottom-h': 240
+  '--bottom-h': 300
 };
 
 const PREVIEW_MIN_W = 320;

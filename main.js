@@ -5,6 +5,7 @@ const { pathToFileURL } = require('url');
 const { exportVideo, cancelExport, getExportFps } = require('./exporter');
 const mediaAnalysis = require('./media-analysis');
 const subtitles = require('./subtitles');
+const voice = require('./voice');
 
 const pencereAc = () => {
   const pencere = new BrowserWindow({
@@ -146,7 +147,7 @@ ipcMain.handle('project:open', async (event, givenPath) => {
       source.relativePath && path.resolve(path.dirname(filePath), source.relativePath)
     ];
     const found = candidates.find((candidate) => candidate && fs.existsSync(candidate)) || null;
-    return { id: source.id, name: source.name, path: found, url: found ? pathToFileURL(found).href : null };
+    return { id: source.id, name: source.name, kind: source.kind, path: found, url: found ? pathToFileURL(found).href : null };
   });
 
   addRecent(filePath, project);
@@ -182,6 +183,17 @@ ipcMain.handle('subs:transcribe', (event, job, options) =>
   })
 );
 ipcMain.handle('subs:cancel', () => subtitles.cancel());
+
+/* ---------- YAPAY ZEKA SESİ (TTS) ---------- */
+
+ipcMain.handle('voice:model', () => voice.modelStatus());
+ipcMain.handle('voice:speak', async (event, options) => {
+  const result = await voice.speak(options, (progress) => {
+    if (!event.sender.isDestroyed()) event.sender.send('voice:progress', progress);
+  });
+  return result.ok ? { ...result, url: pathToFileURL(result.path).href } : result;
+});
+ipcMain.handle('voice:cancel', () => voice.cancel());
 
 /* ---------- EXPORT (arayüzden gelen istekler) ---------- */
 

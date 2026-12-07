@@ -85,6 +85,44 @@ const audioAdjust = (clip, len) => {
   return chain;
 };
 
+/*
+  8-BIT SES EFEKTİ (bitcrusher): önizlemedeki js/crusher-worklet.js ile AYNI hesap (ikisini birlikte değiştir).
+  data: iç içe kanallar (L R L R ...). bits: ses basamağı, rate: saniyede kaç örnek tutulur (Hz), mix: 0-1.
+  (FFmpeg'in acrusher filtresi bazı ayarlarda hiç işlemiyor / nan üretiyordu, o yüzden kendimiz yapıyoruz.)
+*/
+const crushSamples = (data, channels, sampleRate, { bits, rate, mix }) => {
+  const q = Math.pow(2, Math.round(bits) - 1);
+  const step = Math.min(1, rate / sampleRate);
+  const held = new Float32Array(channels);
+  let phase = 1;
+  for (let i = 0; i < data.length; i += channels) {
+    phase += step;
+    const take = phase >= 1;
+    if (take) phase -= 1;
+    for (let c = 0; c < channels; c++) {
+      const x = data[i + c];
+      if (take) held[c] = Math.round(x * q) / q;
+      data[i + c] = x * (1 - mix) + held[c] * mix;
+    }
+  }
+  return data;
+};
+
+// Efektli klibin sesini kaynaktan çıkar, işle, ham dosya olarak yaz (export'ta ayrı girdi olur)
+const prerenderCrush = async (sourcePath, clip, outPath) => {
+  const len = clip.end - clip.start;
+  const { code } = await runFfmpeg([
+    '-hide_banner', '-y', '-ss', num(clip.in), '-t', num(len), '-i', sourcePath,
+    '-vn', '-ac', '2', '-ar', '48000', '-f', 'f32le', outPath
+  ]);
+  if (code !== 0) return false;
+  const bytes = fs.readFileSync(outPath);
+  const data = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.length / 4);
+  crushSamples(data, 2, 48000, clip.crush);
+  fs.writeFileSync(outPath, Buffer.from(data.buffer, data.byteOffset, data.byteLength));
+  return true;
+};
+
 const buildFilters = (job, probes) => {
   const { width: W, height: H, duration: D } = job;
   const filters = [];
@@ -133,14 +171,18 @@ const buildAudioFilters = (job, probes) => {
   const inputOf = new Map(job.sources.map((source, i) => [source.id, i]));
   const filters = [`anullsrc=r=48000:cl=stereo,atrim=duration=${num(job.duration)}[silence]`];
   // sesi olmayan videoların ses klipleri atlanır
-  const audioClips = job.audioClips.filter((clip) => probes[inputOf.get(clip.sourceId)].hasAudio);
+  const audioClips = job.audioClips.filter((clip) => clip.prerendered != null || probes[inputOf.get(clip.sourceId)].hasAudio);
   const audioLabels = ['[silence]'];
 
   audioClips.forEach((clip, i) => {
     const len = clip.end - clip.start;
     const delayMs = Math.round(clip.start * 1000);
+    // 8-bit efektli klipler önceden işlenip ayrı girdi oldu (zaten kesilmiş: baştan başlar)
+    const source = clip.prerendered != null
+      ? `[${clip.prerendered}:a]atrim=end=${num(len)},asetpts=PTS-STARTPTS,`
+      : `[${inputOf.get(clip.sourceId)}:a]atrim=start=${num(clip.in)}:end=${num(clip.in + len)},asetpts=PTS-STARTPTS,`;
     filters.push(
-      `[${inputOf.get(clip.sourceId)}:a]atrim=start=${num(clip.in)}:end=${num(clip.in + len)},asetpts=PTS-STARTPTS,` +
+      source +
         audioAdjust(clip, len) +
         `aresample=48000,aformat=channel_layouts=stereo,adelay=${delayMs}:all=1[a${i}]`
     );
@@ -208,10 +250,25 @@ const exportVideo = async (job, onProgress) => {
       }
     });
 
+    // 8-bit efektli ses klipleri: önce işlenir, yazı katmanlarından sonra girdi olarak eklenir
+    const crushInputs = [];
+    let crushCount = 0;
+    const inputOf = new Map(job.sources.map((source, i) => [source.id, i]));
+    for (const clip of job.audioClips) {
+      const index = inputOf.get(clip.sourceId);
+      if (!clip.crush || !probes[index].hasAudio) continue;
+      const rawPath = path.join(tempDir, `crush_${crushCount}.f32`);
+      if (!(await prerenderCrush(job.sources[index].path, clip, rawPath))) continue;
+      clip.prerendered = job.sources.length + job.layers.length + crushCount++;
+      crushInputs.push('-f', 'f32le', '-ar', '48000', '-ac', '2', '-i', rawPath);
+      if (cancelled) return { ok: false, cancelled: true };
+    }
+
     const args = [
       '-hide_banner', '-y',
       ...job.sources.flatMap((source) => ['-i', source.path]),
       ...textInputs,
+      ...crushInputs,
       '-filter_complex', buildFilters(job, probes),
       '-map', '[vout]', '-map', '[aout]',
       '-t', num(job.duration),
@@ -251,4 +308,4 @@ const cancelExport = () => {
   }
 };
 
-module.exports = { exportVideo, cancelExport, renderAudioMix, getExportFps, smoothFps, ffmpegPath };
+module.exports = { exportVideo, cancelExport, renderAudioMix, getExportFps, smoothFps, crushSamples, ffmpegPath };

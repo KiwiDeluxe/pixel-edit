@@ -35,6 +35,7 @@
           <div class="dropdown-sep"></div>
           <button class="dropdown-item" data-action="split"><b>Split at Playhead</b><span>S</span></button>
           <button class="dropdown-item" data-action="subs"><b>Auto Subtitles...</b><span>AI</span></button>
+          <button class="dropdown-item" data-action="voice"><b>AI Voice...</b><span>AI</span></button>
           <button class="dropdown-item" data-action="delete"><b>Delete Selected Clip</b><span>&#9003;</span></button>
           <div class="dropdown-sep"></div>
           <button class="dropdown-item" data-action="tool" data-value="select"><b>Select Tool</b><span>V</span></button>
@@ -139,12 +140,42 @@
             <span class="prop-value" data-mlabel="fadeOut"></span>
           </div>
           <input type="range" class="range-input" data-mprop="fadeOut" min="0" max="5" step="0.1">
+
+          <p class="section-title">8-BIT EFFECT</p>
+          <label class="check-row">
+            <input type="checkbox" data-mprop="crush">
+            <span>Bitcrusher (retro game sound)</span>
+          </label>
+          <div id="crushControls">
+            <div class="crush-presets" id="crushPresets"></div>
+            <div class="prop-row">
+              <span>Bits</span>
+              <span class="prop-value" data-mlabel="crushBits"></span>
+            </div>
+            <input type="range" class="range-input" data-mprop="crushBits" min="2" max="12" step="1">
+            <div class="prop-row">
+              <span>Sample rate</span>
+              <span class="prop-value" data-mlabel="crushRate"></span>
+            </div>
+            <input type="range" class="range-input" data-mprop="crushRate" min="1000" max="22000" step="500">
+            <div class="prop-row">
+              <span>Mix</span>
+              <span class="prop-value" data-mlabel="crushMix"></span>
+            </div>
+            <input type="range" class="range-input" data-mprop="crushMix" min="0" max="100" step="5">
+          </div>
+        </div>
+        <div id="voiceControls">
+          <p class="section-title">AI VOICE</p>
+          <p class="hint voice-said" id="voiceSaid"></p>
+          <button class="btn btn-small" id="voiceRedo" title="Change the voice or the words and make it again">EDIT VOICE...</button>
         </div>
       </div>
 
       <div id="textProps" hidden>
         <p class="section-title">CONTENT</p>
         <textarea class="text-input" data-prop="text" rows="2" spellcheck="false"></textarea>
+        <button class="btn btn-small read-aloud" id="readAloud" title="AI voice reads this text. Select some words first to read only those.">&#9835; READ ALOUD</button>
 
         <p class="section-title">STYLE</p>
         <div class="prop-row">
@@ -352,15 +383,17 @@
         <button class="btn btn-small" id="undoBtn" title="Undo (Cmd+Z)">UNDO</button>
         <button class="btn btn-small" id="redoBtn" title="Redo (Cmd+Shift+Z)">REDO</button>
         <button class="btn btn-small" id="timelineSubs" title="Auto subtitles: the AI listens to the timeline and writes subtitles">AUTO SUBS</button>
+        <button class="btn btn-small" id="timelineVoice" title="AI voice: read your texts out loud">AI VOICE</button>
         <button class="btn btn-small" id="timelineAddText">+ TEXT</button>
       </div>
     </div>
     <div class="timeline-body">
       <div class="track-labels">
         <div class="ruler-spacer"></div>
-        <div class="track-label">T1 TEXT</div>
+        <div class="track-label" id="textLabel">T1 TEXT</div>
         <div class="track-label">V1 VIDEO</div>
         <div class="track-label">A1 AUDIO</div>
+        <div class="track-label track-voice" id="voiceLabel">A2 VOICE</div>
       </div>
       <!-- trackArea yatay kaydırılır; içindeki trackContent zoom'a göre genişler -->
       <div class="track-area" id="trackArea">
@@ -369,6 +402,7 @@
           <div class="track" id="textTrack"></div>
           <div class="track" id="videoTrack"></div>
           <div class="track" id="audioTrack"></div>
+          <div class="track track-voice" id="voiceTrack"></div>
           <div class="playhead" id="playhead"></div>
           <div class="snap-line" id="snapLine" hidden></div>
         </div>
@@ -454,6 +488,92 @@
     </div>
   </div>
 
+  <!-- YAPAY ZEKA SESİ penceresi -->
+  <div class="modal-backdrop" id="voiceModal" hidden>
+    <div class="modal voice-modal">
+      <div class="panel-header">
+        <h2 id="voiceHeading">AI VOICE</h2>
+        <button class="btn btn-small" id="voiceClose" title="Close (Esc)">X</button>
+      </div>
+      <div class="modal-body">
+        <div id="voiceForm">
+          <div class="prop-row">
+            <p class="section-title">WHAT TO READ</p>
+            <span class="voice-pick">
+              <button class="btn btn-small" id="voiceAll">ALL</button>
+              <button class="btn btn-small" id="voiceNone">NONE</button>
+            </span>
+          </div>
+          <div class="voice-lines" id="voiceLines"></div>
+          <p class="hint">Tick the texts to read. You can edit what is said, or delete words to read only a part.</p>
+
+          <p class="section-title">VOICE</p>
+          <div class="voice-presets" id="voicePresets"></div>
+          <div class="voice-grid" id="voiceGrid"></div>
+          <div class="prop-row">
+            <span>Blend with</span>
+            <select class="select-input voice-blend" id="voiceBlendVoice"></select>
+          </div>
+          <div class="prop-row">
+            <span>Blend amount</span>
+            <span class="prop-value" id="voiceBlendLabel"></span>
+          </div>
+          <input type="range" class="range-input" id="voiceBlend" min="0" max="100" step="5">
+          <div class="prop-row">
+            <span>Speed</span>
+            <span class="prop-value" id="voiceSpeedLabel"></span>
+          </div>
+          <input type="range" class="range-input" id="voiceSpeed" min="0.7" max="1.6" step="0.05">
+          <div class="prop-row">
+            <span>Pitch</span>
+            <span class="prop-value" id="voicePitchLabel"></span>
+          </div>
+          <input type="range" class="range-input" id="voicePitch" min="-12" max="12" step="1">
+
+          <p class="section-title">LANGUAGE</p>
+          <div class="seg" data-vgroup="lang">
+            <button data-value="auto">AUTO</button>
+            <button data-value="tr">TÜRKÇE</button>
+            <button data-value="en">ENGLISH</button>
+          </div>
+          <p class="section-title">QUALITY</p>
+          <div class="seg" data-vgroup="quality">
+            <button data-value="best">BEST</button>
+            <button data-value="fast">FAST</button>
+          </div>
+          <label class="check-row">
+            <input type="checkbox" id="voiceFit">
+            <span>Fit each voice inside its text's time (reads faster if needed)</span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="voiceOneTake">
+            <span>Read all ticked texts as one take</span>
+          </label>
+          <label class="check-row">
+            <input type="checkbox" id="voiceCrush">
+            <span>8-bit voice</span>
+          </label>
+          <p class="hint" id="voiceModelInfo">Runs on your computer: nothing is uploaded.</p>
+          <div class="modal-actions">
+            <button class="btn" id="voicePreview" title="Listen to the first ticked line">&#9654; PREVIEW</button>
+            <button class="btn btn-primary" id="voiceGenerate">GENERATE</button>
+          </div>
+        </div>
+        <div id="voiceWorking" hidden>
+          <p class="modal-title" id="voicePhase">PREPARING...</p>
+          <div class="progress">
+            <div class="progress-fill" id="voiceBar"></div>
+          </div>
+          <p class="hint" id="voiceDetail"></p>
+          <div class="modal-actions">
+            <button class="btn" id="voiceCancel">CANCEL</button>
+            <button class="btn btn-primary" id="voiceDone" hidden>CLOSE</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- HELP penceresi: kısayollar / hakkında -->
   <div class="modal-backdrop" id="helpModal" hidden>
     <div class="modal help-modal">
@@ -509,6 +629,7 @@
   <script src="js/text-ui.js"></script>
   <script src="js/export.js"></script>
   <script src="js/subtitles.js"></script>
+  <script src="js/voice.js"></script>
   <script src="js/project.js"></script>
   <script src="js/start-screen.js"></script>
   <script src="js/menus.js"></script>

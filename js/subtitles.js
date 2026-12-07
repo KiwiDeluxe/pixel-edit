@@ -154,15 +154,13 @@ const splitWords = (left, right, cut) => {
 
 // Timeline'da duyulan ses (export'taki ses karışımının aynısı)
 const buildAudioJob = () => {
-  const audioClips = mediaClips.filter((c) => c.type === 'audio');
+  // yapay zeka sesleri de dinlenir (seslendirmeye de altyazı çıkarılabilsin); 8-bit efekt dinlemede atlanır
+  const audioClips = mediaClips.filter((c) => c.type === 'audio' || c.type === 'voice');
   const used = new Set(audioClips.map((c) => c.sourceId));
   return {
     duration: timeline.duration,
     sources: sources.filter((src) => used.has(src.id)).map(({ id, path }) => ({ id, path })),
-    audioClips: audioClips.map((clip) => {
-      const { volume, fadeIn, fadeOut } = audioProps(clip);
-      return { sourceId: clip.sourceId, start: clip.start, end: clip.end, in: clip.in, volume, fadeIn, fadeOut };
-    })
+    audioClips: audioClips.map((clip) => ({ ...pickClip(clip), crush: null }))
   };
 };
 

@@ -7,7 +7,7 @@
 
   --left-w: 260px;
   --right-w: 280px;
-  --bottom-h: 240px;
+  --bottom-h: 300px;
 }
 
 * {
@@ -585,11 +585,19 @@ h2 {
   color: #000000;
 }
 
+/* kanallar sığmazsa (çok şerit) timeline dikey kaydırılır; etiketler kanallarla birlikte kayar */
 .timeline-body {
   flex: 1;
   display: flex;
+  align-items: flex-start;
   min-height: 0;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.timeline-body > .track-labels,
+.timeline-body > .track-area {
+  min-height: 100%;
 }
 
 .track-labels {
@@ -717,6 +725,35 @@ h2 {
 
 .clip-audio.has-canvas {
   background-image: none;
+}
+
+/* A2 VOICE: yapay zeka sesi klipleri (şeritli, yazılar gibi) */
+.track-voice {
+  height: 40px;
+}
+
+.clip-voice {
+  bottom: auto;
+  border-width: 2px;
+  font-size: 15px;
+  background-color: color-mix(in srgb, var(--accent2) 55%, var(--accent));
+  background-image: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.22) 0 2px, transparent 2px 4px);
+}
+
+.clip-voice.has-canvas {
+  background-image: none;
+}
+
+/* 8-bit efektli klip: köşesinde küçük piksel "merdiven" */
+.clip-crushed::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 12px;
+  height: 12px;
+  background: linear-gradient(135deg, transparent 0 50%, #000000 50%) 0 0 / 6px 6px;
+  pointer-events: none;
 }
 
 /* sesi olmayan videonun ses klibi: soluk, çizgili */
@@ -1239,6 +1276,159 @@ body.moving-panel * {
 
 .sub-remove {
   flex-shrink: 0;
+}
+
+/* ---------- AI VOICE ---------- */
+
+.voice-modal {
+  width: 560px;
+}
+
+/* uzun pencere ekrana sığmazsa içi kaydırılır */
+.voice-modal .modal-body {
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+}
+
+.voice-pick {
+  display: flex;
+  gap: 4px;
+}
+
+.voice-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 180px;
+  padding: 4px;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, 0.25);
+  border: 3px solid #000000;
+}
+
+.voice-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.voice-line input[type="checkbox"] {
+  flex-shrink: 0;
+  accent-color: var(--accent2);
+}
+
+.voice-time {
+  flex-shrink: 0;
+  width: 58px;
+  font-family: 'VT323', monospace;
+  font-size: 15px;
+  color: var(--accent2);
+}
+
+.voice-text {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 6px;
+  font-family: 'VT323', monospace;
+  font-size: 17px;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.35);
+  border: 2px solid #000000;
+  outline: none;
+}
+
+.voice-text:focus {
+  border-color: var(--accent2);
+}
+
+/* hazır ayarlar ve 10 ses: .seg düğmeleriyle aynı görünüm */
+.voice-presets,
+.voice-grid,
+.crush-presets {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.voice-presets,
+.crush-presets {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.voice-grid {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.voice-presets button,
+.voice-grid button,
+.crush-presets button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 8px;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.3);
+  border: 3px solid #000000;
+  box-shadow: 3px 3px 0 #000000;
+  cursor: pointer;
+}
+
+.voice-grid small {
+  font-family: 'VT323', monospace;
+  font-size: 14px;
+  opacity: 0.75;
+}
+
+.voice-presets button:hover,
+.voice-grid button:hover,
+.crush-presets button:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 #000000;
+}
+
+.voice-presets button.active,
+.voice-grid button.active,
+.crush-presets button.active {
+  color: #000000;
+  background: var(--accent2);
+}
+
+.voice-presets button.active {
+  background: var(--accent);
+}
+
+.voice-blend {
+  width: 150px;
+}
+
+.voice-modal input[type="range"]:disabled {
+  opacity: 0.35;
+}
+
+/* inspector: 8-bit kapalıyken ayarları soluk göster (oynayınca açılır) */
+#crushControls.disabled {
+  opacity: 0.45;
+}
+
+.crush-presets button {
+  padding: 6px 2px;
+  font-size: 7px;
+}
+
+.read-aloud {
+  margin: 6px 0 4px 0;
+}
+
+.voice-modal .hint + .section-title {
+  margin-top: 16px;
+}
+
+.voice-said {
+  word-break: break-word;
 }
 
 /* ---------- HELP ---------- */
