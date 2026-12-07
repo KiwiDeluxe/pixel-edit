@@ -143,6 +143,10 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
 1. Kullanıcının efekt / animasyon / ses geri bildirimi (beğenmediklerini çıkar / ayarla).
 2. Whisper otomatik altyazı (önerilen sıradaki büyük iş), TTS, bitcrusher, video efektleri (pikselize/palet/CRT), GIF export, paketleme (.dmg).
 
+## Git
+- Commit ve push'u Claude yapar (iş bitip `npm test` geçince). Commit mesajları Türkçe, kısa.
+- Commit mesajlarına "Co-Authored-By: Claude ..." satırı EKLENMEZ (kullanıcı GitHub'da ortak yazar olarak görünmesini istemiyor). PR açılırsa "Generated with Claude Code" satırı da eklenmez.
+
 ## Kod stili
 - JS: arrow function'lar, `document.querySelector`, `forEach`, işleri `initTheme`, `initMedia` gibi ayrı init fonksiyonlarına bölüp en sonda tek `init()` çağırmak.
 - Arayüz profesyonel ve pikselize olmalı.
