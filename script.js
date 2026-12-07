@@ -509,6 +509,7 @@ const play = () => {
 
 const pause = () => {
   timeline.playing = false;
+  timeline.stopAt = null;
   syncMedia();
   document.querySelector('#playBtn').textContent = 'PLAY';
 };
@@ -549,7 +550,12 @@ const tick = (now) => {
       timeline.time += (now - timeline.lastTick) / 1000;
     }
 
-    if (timeline.time >= timeline.duration) {
+    if (timeline.stopAt && timeline.time >= timeline.stopAt) {
+      // "PLAY THIS TEXT": yazının sonunda dur
+      timeline.time = timeline.stopAt;
+      pause();
+      syncMedia(true);
+    } else if (timeline.time >= timeline.duration) {
       timeline.time = timeline.duration;
       pause();
     } else {
@@ -1141,6 +1147,9 @@ const renderTextSprite = (clip) => {
   const lines = clip.text.split('\n');
   const lineH = Math.ceil(fontPx * 1.2);
   const pad = clip.outlineW + 2;
+  // efektler: chars = harf harf ne çizilecek (null = gizli), wave = dalga fazı
+  const charMode = !!clip.chars || clip.wave != null;
+  const waveAmp = clip.wave != null ? Math.ceil(fontPx * 0.25) : 0;
 
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
@@ -1148,7 +1157,7 @@ const renderTextSprite = (clip) => {
   const textW = Math.max(...lines.map((line) => ctx.measureText(line).width));
 
   canvas.width = Math.max(1, Math.ceil(textW) + pad * 2);
-  canvas.height = Math.max(1, lineH * lines.length + pad * 2);
+  canvas.height = Math.max(1, lineH * lines.length + pad * 2 + waveAmp * 2);
 
   // canvas boyutu değişince ayarlar sıfırlanır, o yüzden tekrar veriyoruz
   ctx.font = font;
@@ -1156,16 +1165,36 @@ const renderTextSprite = (clip) => {
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'miter';
 
-  lines.forEach((line, i) => {
-    const x = canvas.width / 2;
-    const y = pad + lineH * i + lineH / 2;
+  const drawPiece = (piece, x, y) => {
     if (clip.outlineW > 0) {
       ctx.lineWidth = clip.outlineW * 2;
       ctx.strokeStyle = clip.outline;
-      ctx.strokeText(line, x, y);
+      ctx.strokeText(piece, x, y);
     }
     ctx.fillStyle = clip.color;
-    ctx.fillText(line, x, y);
+    ctx.fillText(piece, x, y);
+  };
+
+  let k = 0; // bütün metindeki harf sırası (chars dizisiyle aynı)
+  lines.forEach((line, i) => {
+    const y = pad + waveAmp + lineH * i + lineH / 2;
+    if (!charMode) {
+      drawPiece(line, canvas.width / 2, y);
+      return;
+    }
+    // HARF HARF: her harfi, tam metindeki yerine çiz (yazı kaymasın diye genişlik hep tam metne göre)
+    ctx.textAlign = 'left';
+    const letters = Array.from(line);
+    const x0 = (canvas.width - ctx.measureText(line).width) / 2;
+    letters.forEach((letter, j) => {
+      const shown = clip.chars ? clip.chars[k] : letter;
+      k++;
+      if (shown == null || shown === ' ') return;
+      const x = x0 + ctx.measureText(letters.slice(0, j).join('')).width;
+      const dy = clip.wave != null ? Math.sin(clip.wave - k * 0.7) * waveAmp : 0;
+      drawPiece(shown, x, y + dy);
+    });
+    k++; // satır sonu (\n)
   });
 
   canvas.pixel = pixel;
@@ -1214,6 +1243,287 @@ const getTextBox = (clip, video) => {
     w,
     h
   };
+};
+
+/* ---------- TEXT EFFECTS ---------- */
+
+const EFFECTS_IN = [
+  ['none', 'NONE'], ['depixelate', 'DEPIXELATE'], ['fade', 'FADE IN'], ['typewriter', 'TYPEWRITER'],
+  ['slide-left', 'SLIDE FROM LEFT'], ['slide-right', 'SLIDE FROM RIGHT'], ['slide-up', 'SLIDE FROM BOTTOM'],
+  ['slide-down', 'SLIDE FROM TOP'], ['pop', 'POP / ZOOM IN'], ['glitch', 'GLITCH IN'], ['scramble', 'SCRAMBLE (DECODE)']
+];
+const EFFECTS_OUT = [
+  ['none', 'NONE'], ['pixelate', 'PIXELATE OUT'], ['fade', 'FADE OUT'], ['untype', 'UNTYPE'],
+  ['slide-left', 'SLIDE TO LEFT'], ['slide-right', 'SLIDE TO RIGHT'], ['slide-up', 'SLIDE UP'],
+  ['slide-down', 'SLIDE DOWN'], ['shrink', 'SHRINK / ZOOM OUT'], ['glitch', 'GLITCH OUT']
+];
+const EFFECTS_LOOP = [
+  ['none', 'NONE'], ['shake', 'SHAKE'], ['blink', 'BLINK'], ['float', 'BOUNCE / FLOAT'], ['wave', 'WAVE'],
+  ['rainbow', 'RAINBOW'], ['pulse', 'PIXEL PULSE'], ['glitch', 'GLITCH']
+];
+
+// Eski projelerdeki yazılarda efekt alanları yok: varsayılanları doldur
+const EFFECT_DEFAULTS = { inEffect: 'none', inDur: 0.6, outEffect: 'none', outDur: 0.6, loopEffect: 'none' };
+const withEffectDefaults = (clip) => ({ ...EFFECT_DEFAULTS, ...clip });
+
+// Her zaman aynı sonucu veren "rastgele" sayı (0-1): önizleme ve export aynı titremeyi görsün
+const hash = (n) => {
+  const x = Math.sin(n * 12.9898) * 43758.5453;
+  return x - Math.floor(x);
+};
+const lerp = (a, b, t) => a + (b - a) * t;
+const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
+const easeInCubic = (t) => t * t * t;
+const easeOutBack = (t) => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2); // hafif "zıplama"
+
+const hslToHex = (h, s, l) => {
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => {
+    const k = (n + h / 30) % 12;
+    const c = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(c * 255).toString(16).padStart(2, '0');
+  };
+  return `#${f(0)}${f(8)}${f(4)}`;
+};
+
+// Giriş/çıkış süreleri klipten uzunsa ikisini orantılı kısalt
+const getTransitionDurations = (clip) => {
+  const len = clip.end - clip.start;
+  let inDur = clip.inEffect && clip.inEffect !== 'none' ? clip.inDur : 0;
+  let outDur = clip.outEffect && clip.outEffect !== 'none' ? clip.outDur : 0;
+  if (inDur + outDur > len) {
+    const k = len / (inDur + outDur);
+    inDur *= k;
+    outDur *= k;
+  }
+  return { inDur, outDur };
+};
+
+/*
+  EFEKT MOTORU: yazının t anındaki "durumu".
+  Önce sürekli efekt, sonra giriş, sonra çıkış bu durumu değiştirir.
+  p = efektin ilerlemesi (0 -> 1). Girişte 0 = başlangıç, çıkışta 1 = tamamen görünür, 0 = bitti.
+*/
+const computeTextState = (clip, t) => {
+  const { inDur, outDur } = getTransitionDurations(clip);
+  const pIn = inDur ? clamp((t - clip.start) / inDur, 0, 1) : 1;
+  const pOut = outDur ? clamp((clip.end - t) / outDur, 0, 1) : 1;
+  const local = t - clip.start;
+  const W = project.width;
+  const H = project.height;
+  const S = clip.size;
+  const st = {
+    alpha: 1, pixelate: clip.pixelate, dx: 0, dy: 0, scale: 1,
+    reveal: 1, scramble: 0, wave: null, color: clip.color, glitch: 0
+  };
+
+  // --- SÜREKLİ
+  switch (clip.loopEffect) {
+    case 'shake': {
+      const step = Math.floor(local * 20); // saniyede 20 kez yeni konum
+      st.dx += (hash(clip.id * 7 + step) - 0.5) * S * 0.08;
+      st.dy += (hash(clip.id * 11 + step) - 0.5) * S * 0.08;
+      break;
+    }
+    case 'blink':
+      if (local % 1 > 0.6) st.alpha = 0; // 0.6 sn görünür, 0.4 sn kapalı
+      break;
+    case 'float':
+      st.dy += Math.sin(local * Math.PI * 2 * 0.7) * S * 0.12;
+      break;
+    case 'wave':
+      st.wave = local * Math.PI * 2 * 1.2;
+      break;
+    case 'rainbow':
+      st.color = hslToHex(Math.round(((local * 90) % 360) / 10) * 10, 0.9, 0.6);
+      break;
+    case 'pulse':
+      st.pixelate = clamp(clip.pixelate + Math.sin(local * Math.PI * 2 * 0.8) * 35, 0, 100);
+      break;
+    case 'glitch':
+      // ara ara kısa bozulma patlamaları
+      if (hash(clip.id * 13 + Math.floor(local * 10)) < 0.18) st.glitch = 0.8;
+      break;
+    default:
+  }
+
+  const slide = (dir, amount) => {
+    if (dir === 'left') st.dx -= amount * W * 0.6;
+    if (dir === 'right') st.dx += amount * W * 0.6;
+    if (dir === 'up') st.dy -= amount * H * 0.6;
+    if (dir === 'down') st.dy += amount * H * 0.6;
+  };
+  const flicker = (seed, amount) => {
+    if (hash(seed) < amount * 0.6) st.alpha *= 0.25;
+  };
+
+  // --- GİRİŞ
+  if (pIn < 1) {
+    const e = easeOutCubic(pIn);
+    switch (clip.inEffect) {
+      case 'depixelate':
+        // "pixelate out"un aynası: uzun süre pikselli kalır, sonlara doğru netleşir
+        st.pixelate = lerp(st.pixelate, 100, easeOutCubic(1 - pIn));
+        st.alpha *= Math.min(1, pIn * 4);
+        break;
+      case 'fade':
+        st.alpha *= pIn;
+        break;
+      case 'typewriter':
+        st.reveal *= pIn;
+        break;
+      case 'slide-left': slide('left', 1 - e); break;   // soldan gelir
+      case 'slide-right': slide('right', 1 - e); break;
+      case 'slide-up': slide('down', 1 - e); break;     // aşağıdan yukarı gelir
+      case 'slide-down': slide('up', 1 - e); break;     // yukarıdan aşağı gelir
+      case 'pop':
+        st.scale *= Math.max(0, easeOutBack(pIn));
+        st.alpha *= Math.min(1, pIn * 5);
+        break;
+      case 'glitch':
+        st.glitch = Math.max(st.glitch, 1 - pIn);
+        flicker(clip.id * 17 + Math.floor(local * 24), 1 - pIn);
+        break;
+      case 'scramble':
+        st.scramble = 1 - pIn;
+        break;
+      default:
+    }
+  }
+
+  // --- ÇIKIŞ
+  if (pOut < 1) {
+    const e = easeInCubic(1 - pOut);
+    switch (clip.outEffect) {
+      case 'pixelate':
+        st.pixelate = lerp(st.pixelate, 100, easeOutCubic(1 - pOut));
+        st.alpha *= Math.min(1, pOut * 4);
+        break;
+      case 'fade':
+        st.alpha *= pOut;
+        break;
+      case 'untype':
+        st.reveal *= pOut;
+        break;
+      case 'slide-left': slide('left', e); break;
+      case 'slide-right': slide('right', e); break;
+      case 'slide-up': slide('up', e); break;
+      case 'slide-down': slide('down', e); break;
+      case 'shrink':
+        st.scale *= easeOutCubic(pOut);
+        break;
+      case 'glitch':
+        st.glitch = Math.max(st.glitch, 1 - pOut);
+        flicker(clip.id * 19 + Math.floor(local * 24), 1 - pOut);
+        break;
+      default:
+    }
+  }
+  return st;
+};
+
+const SCRAMBLE_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#$%&@*?!';
+
+// Daktilo / silme / karıştırma için harf listesi (null = gizli)
+const buildChars = (clip, st, t) => {
+  const letters = Array.from(clip.text);
+  const countable = letters.filter((ch) => ch !== '\n').length;
+  const shown = Math.ceil(countable * st.reveal - 1e-9);
+  const resolved = Math.floor(countable * (1 - st.scramble));
+  const step = Math.floor(t * 15); // karışık harfler saniyede 15 kez değişsin
+  let n = 0;
+  return letters.map((ch, i) => {
+    if (ch === '\n') return ch;
+    n++;
+    if (n > shown) return null;
+    if (n > resolved && ch !== ' ') {
+      return SCRAMBLE_CHARS[Math.floor(hash(clip.id * 31 + i * 7 + step) * SCRAMBLE_CHARS.length)];
+    }
+    return ch;
+  });
+};
+
+// Efektli sprite'lar için küçük önbellek (aynı görünüm tekrar tekrar çizilmesin)
+const spriteCache = new Map();
+const getEffectSprite = (style) => {
+  if (style.wave != null) {
+    return renderTextSprite(style); // dalga her karede farklı: önbelleğe alma
+  }
+  const key = JSON.stringify([style.text, style.font, style.weight, style.size, style.pixelate, style.sharp,
+    style.color, style.outline, style.outlineW, style.chars]);
+  if (!spriteCache.has(key)) {
+    if (spriteCache.size > 400) spriteCache.clear();
+    spriteCache.set(key, renderTextSprite(style));
+  }
+  return spriteCache.get(key);
+};
+
+// Glitch için kırmızı ve camgöbeği boyanmış kopyalar
+const tintCache = new WeakMap();
+const getTinted = (sprite) => {
+  if (!tintCache.has(sprite)) {
+    const make = (color) => {
+      const c = document.createElement('canvas');
+      c.width = sprite.width;
+      c.height = sprite.height;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(sprite, 0, 0);
+      ctx.globalCompositeOperation = 'source-in'; // sadece yazının olduğu yerleri boya
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, c.width, c.height);
+      return c;
+    };
+    tintCache.set(sprite, { red: make('#ff0040'), cyan: make('#00e5ff') });
+  }
+  return tintCache.get(sprite);
+};
+
+// GLITCH: renk kayması (RGB split) + yatay dilimlerin rastgele kayması
+const drawGlitch = (ctx, sprite, x, y, w, h, amount, seed) => {
+  const shift = Math.max(3, w * 0.03) * amount;
+  const { red, cyan } = getTinted(sprite);
+  const alpha = ctx.globalAlpha;
+  ctx.globalAlpha = alpha * 0.85;
+  ctx.drawImage(red, x - shift, y, w, h);
+  ctx.drawImage(cyan, x + shift, y, w, h);
+  ctx.globalAlpha = alpha;
+
+  const slices = 6;
+  const sh = sprite.height / slices;
+  for (let i = 0; i < slices; i++) {
+    const r = hash(seed + i * 3.1);
+    const offset = r > 0.55 ? (hash(seed + i * 5.7) - 0.5) * shift * 6 : 0;
+    ctx.drawImage(sprite, 0, i * sh, sprite.width, sh, x + offset, y + (i * h) / slices, w, h / slices);
+  }
+};
+
+// Bir yazıyı t anındaki efektleriyle verilen canvas'a çiz (önizleme ve export aynı fonksiyonu kullanır)
+const drawTextClip = (ctx, clip, t) => {
+  const st = computeTextState(clip, t);
+  if (st.alpha <= 0.01 || st.scale <= 0.01) {
+    return;
+  }
+  const style = { ...clip, pixelate: Math.round(st.pixelate), color: st.color };
+  style.chars = st.reveal < 1 || st.scramble > 0 ? buildChars(clip, st, t) : null;
+  style.wave = st.wave;
+
+  const sprite = style.chars || style.wave != null || style.pixelate !== clip.pixelate || style.color !== clip.color
+    ? getEffectSprite(style)
+    : getSprite(clip);
+  const w = sprite.width * sprite.pixel * st.scale;
+  const h = sprite.height * sprite.pixel * st.scale;
+  const x = Math.round(clip.x * project.width + st.dx - w / 2);
+  const y = Math.round(clip.y * project.height + st.dy - h / 2);
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.globalAlpha = st.alpha;
+  if (st.glitch > 0) {
+    drawGlitch(ctx, sprite, x, y, w, h, st.glitch, clip.id * 23 + Math.floor((t - clip.start) * 24));
+  } else {
+    ctx.drawImage(sprite, x, y, w, h);
+  }
+  ctx.restore();
 };
 
 const getActiveClips = () => {
@@ -1280,8 +1590,7 @@ const drawOverlay = () => {
     ctx.imageSmoothingEnabled = false; // büyütürken bulanıklaştırma -> kare pikseller
 
     getActiveClips().forEach((clip) => {
-      const box = getTextBox(clip, video);
-      ctx.drawImage(getSprite(clip), box.x, box.y, box.w, box.h);
+      drawTextClip(ctx, clip, timeline.time);
 
       if (clip.id === selectedId) {
         // seçili yazının etrafına kesikli çerçeve + köşe tutamaçları (sadece önizlemede)
@@ -1339,7 +1648,11 @@ const fillInspector = () => {
     input.value = typeof value === 'number' && input.type === 'number' ? value.toFixed(1) : value;
   });
   document.querySelectorAll('[data-label]').forEach((label) => {
-    label.textContent = clip[label.dataset.label] + (label.dataset.label === 'size' ? 'px' : '');
+    const key = label.dataset.label;
+    const value = clip[key];
+    if (key === 'size') label.textContent = value + 'px';
+    else if (key === 'inDur' || key === 'outDur') label.textContent = Number(value).toFixed(1) + 's';
+    else label.textContent = value;
   });
 };
 
@@ -1364,6 +1677,7 @@ const addText = () => {
     color: '#ffffff',
     outline: '#000000',
     outlineW: 0,
+    ...EFFECT_DEFAULTS,
     x: 0.5,
     y: 0.8,
     start,
@@ -1389,7 +1703,7 @@ const addText = () => {
 
 let propBefore = null; // inspector'da süren düzenlemenin "önceki" hali
 
-const NUMBER_PROPS = ['size', 'pixelate', 'outlineW', 'start', 'end'];
+const NUMBER_PROPS = ['size', 'pixelate', 'outlineW', 'start', 'end', 'inDur', 'outDur'];
 
 const onPropInput = (input) => {
   const clip = getSelected();
@@ -1541,6 +1855,26 @@ const initText = () => {
     }
   });
 
+  // efekt seçeneklerini listelerden doldur
+  const lists = { in: EFFECTS_IN, out: EFFECTS_OUT, loop: EFFECTS_LOOP };
+  document.querySelectorAll('[data-options]').forEach((select) => {
+    lists[select.dataset.options].forEach(([value, label]) => {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      select.appendChild(option);
+    });
+  });
+
+  // Seçili yazıyı baştan sona oynat (efektleri görmek için)
+  document.querySelector('#previewTextBtn').addEventListener('click', () => {
+    const clip = getSelected();
+    if (!clip) return;
+    timeline.stopAt = clip.end;
+    setTime(clip.start);
+    play();
+  });
+
   document.querySelectorAll('[data-prop]').forEach((input) => {
     // Slider'ı sürüklerken ya da yazı yazarken her harf ayrı bir geri alma adımı olmasın:
     // ilk değişiklikte fotoğraf çek, kutudan çıkınca / slider'ı bırakınca (change) tek adım olarak kaydet
@@ -1570,19 +1904,65 @@ const initText = () => {
 
 /* ---------- EXPORT ---------- */
 
-// Bir yazıyı videoyla aynı boyutta şeffaf bir PNG'ye çiz (önizlemedekiyle birebir aynı)
-const renderTextPng = async (clip) => {
-  const video = getRes();
-  const canvas = document.createElement('canvas');
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
-  const ctx = canvas.getContext('2d');
-  ctx.imageSmoothingEnabled = false;
-  const box = getTextBox(clip, video);
-  ctx.drawImage(getSprite(clip), box.x, box.y, box.w, box.h);
+const EXPORT_FPS = 30; // hareketli yazı karelerinin hızı
 
+const canvasToPng = async (canvas) => {
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
   return new Uint8Array(await blob.arrayBuffer());
+};
+
+/*
+  Yazı katmanlarını export için hazırla (önizlemedeki drawTextClip ile birebir aynı çizim).
+  Hareketsiz kısım = tek PNG ("still"), efektli kısım = kare kare PNG dizisi ("seq").
+  Örn. fade in + fade out olan yazı: [giriş kareleri] [tek resim] [çıkış kareleri].
+  Sürekli (loop) efekt varsa yazının tamamı kare kare.
+*/
+const renderTextLayers = async (onProgress) => {
+  const canvas = document.createElement('canvas');
+  canvas.width = project.width;
+  canvas.height = project.height;
+  const ctx = canvas.getContext('2d');
+  const drawAt = (clip, t) => {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawTextClip(ctx, clip, t);
+  };
+
+  const plan = [];
+  textClips.forEach((clip) => {
+    const { inDur, outDur } = getTransitionDurations(clip);
+    if (clip.loopEffect && clip.loopEffect !== 'none') {
+      plan.push({ clip, anim: true, start: clip.start, end: clip.end });
+      return;
+    }
+    if (inDur > 0) plan.push({ clip, anim: true, start: clip.start, end: clip.start + inDur });
+    if (clip.end - outDur - (clip.start + inDur) > 0.001) {
+      plan.push({ clip, anim: false, start: clip.start + inDur, end: clip.end - outDur });
+    }
+    if (outDur > 0) plan.push({ clip, anim: true, start: clip.end - outDur, end: clip.end });
+  });
+
+  const frameCount = (seg) => Math.max(1, Math.round((seg.end - seg.start) * EXPORT_FPS));
+  const total = plan.reduce((sum, seg) => sum + (seg.anim ? frameCount(seg) : 1), 0);
+  let done = 0;
+  const layers = [];
+
+  for (const seg of plan) {
+    if (!seg.anim) {
+      drawAt(seg.clip, (seg.start + seg.end) / 2);
+      layers.push({ type: 'still', start: seg.start, end: seg.end, png: await canvasToPng(canvas) });
+      done++;
+      continue;
+    }
+    const frames = [];
+    for (let i = 0; i < frameCount(seg); i++) {
+      drawAt(seg.clip, seg.start + i / EXPORT_FPS);
+      frames.push(await canvasToPng(canvas));
+      done++;
+      if (done % 5 === 0) onProgress(done / total);
+    }
+    layers.push({ type: 'seq', start: seg.start, end: seg.end, fps: EXPORT_FPS, frames });
+  }
+  return layers;
 };
 
 const showExportState = ({ title, progress, detail, done }) => {
@@ -1618,9 +1998,9 @@ const runExport = async (outPath) => {
     duration: timeline.duration,
     videoClips: mediaClips.filter((c) => c.type === 'video').sort(byTime).map(pick),
     audioClips: mediaClips.filter((c) => c.type === 'audio').sort(byTime).map(pick),
-    texts: await Promise.all(
-      textClips.map(async (clip) => ({ start: clip.start, end: clip.end, png: await renderTextPng(clip) }))
-    )
+    layers: await renderTextLayers((progress) => {
+      showExportState({ title: `PREPARING TEXT... ${Math.round(progress * 100)}%`, progress });
+    })
   };
 
   showExportState({ title: 'RENDERING...' });
@@ -1794,7 +2174,7 @@ const openProject = async (filePath) => {
   const res = data.resolution || { width: sources[0].width, height: sources[0].height };
   setResolution(res.width, res.height);
   mediaClips = data.mediaClips;
-  textClips = data.textClips.map((clip) => ({ ...clip, sprite: null }));
+  textClips = data.textClips.map((clip) => ({ ...withEffectDefaults(clip), sprite: null }));
   const ids = [...mediaClips, ...textClips].map((clip) => clip.id);
   nextId = Math.max(nextId, data.nextId || 0, ...ids.map((id) => id + 1));
   projectPath = result.filePath;

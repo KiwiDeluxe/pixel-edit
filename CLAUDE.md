@@ -71,6 +71,14 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
 - Başlangıç ekranı (`initStartScreen`): uygulama açılınca + NEW PROJECT (video import), OPEN PROJECT..., RECENT PROJECTS listesi (ad, video, "x hours ago", yol).
   Liste main.js'te userData/recent-projects.json (en fazla 12); her kaydet/açta en üste çıkar. Silinmiş dosya "MISSING" olarak soluk görünür, X ile listeden kaldırılır.
   FILE > Recent Projects... ekranı tekrar açar; Esc / X kapatır. `openProject(filePath)` yol verilirse pencere açmadan direkt açar.
+- Yazı efektleri (inspector > EFFECTS; klip alanları inEffect/inDur, outEffect/outDur, loopEffect; eski klipler `withEffectDefaults`):
+  IN: depixelate, fade, typewriter, slide (4 yön), pop, glitch, scramble. OUT: pixelate, fade, untype, slide (4 yön), shrink, glitch.
+  LOOP: shake, blink, float, wave, rainbow, pulse (pixel pulse), glitch. Kullanıcı hepsini deneyip beğenmediklerini çıkartacak.
+  `computeTextState(clip, t)` yazının t anındaki durumunu hesaplar (alpha, pixelate, dx/dy, scale, reveal, scramble, wave, color, glitch); önce loop, sonra in, sonra out.
+  `drawTextClip(ctx, clip, t)` hem önizlemede hem export'ta aynı çizimi yapar. Rastgelelikler `hash()` ile deterministik (önizleme = export).
+  Harf harf çizim (`buildChars`, sprite'ta `chars`/`wave`), efektli sprite önbelleği (`spriteCache`), glitch = kırmızı/camgöbeği kayma + dilim kaydırma.
+  In+out süresi klipten uzunsa orantılı kısalır (`getTransitionDurations`). "PLAY THIS TEXT" yazıyı baştan oynatıp sonunda durur (`timeline.stopAt`).
+  Export: `renderTextLayers` -> hareketsiz kısım tek PNG (still), efektli kısım 30fps PNG dizisi (seq, FFmpeg'e -framerate ile girer, setpts ile kaydırılır).
 - Git: private GitHub repo (KiwiDeluxe/pixel-edit), SSH ile push.
 - Timeline düzenleme: oynatıcı artık timeline'ın kendi saatiyle çalışıyor (`timeline` objesi, `tick`, `syncMedia`).
   Video ve ses ayrı klipler (`mediaClips`: {type, sourceId, start, end, in}).
@@ -92,7 +100,7 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
 
 ## Sıradaki işler
 1. Snap (mıknatıs), timeline klibinde thumbnail/dalga formu, ses seviyesi/fade, medya listesinden kaynak silme, proje çözünürlüğünü değiştirme, EDIT/VIEW/HELP menüleri.
-2. Uzun vadeli hedef #2: yazıya efektler (fikir listesindeki animasyonlar), sonra Whisper, TTS, bitcrusher.
+2. Kullanıcının efekt geri bildirimi (beğenmediklerini çıkar / ayarla), sonra Whisper altyazı, TTS, bitcrusher.
 
 ## Kod stili
 - JS: arrow function'lar, `document.querySelector`, `forEach`, işleri `initTheme`, `initMedia` gibi ayrı init fonksiyonlarına bölüp en sonda tek `init()` çağırmak.

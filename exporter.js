@@ -46,8 +46,9 @@ const probeSource = async (sourcePath) => {
   - Video: timeline boyunca siyah bir zemin. Her video klibi kendi kaynağından ilgili parçayı kesip (trim)
     proje boyutuna sığdırıp (scale + pad = siyah kenarlık), timeline'daki yerine kaydırıp (setpts)
     zeminin üstüne koyuyor (overlay). Boşluklar siyah kalıyor.
-  - Yazılar: her yazı, videoyla aynı boyutta şeffaf bir PNG. Sadece kendi zaman aralığında
-    (enable=between(t, start, end)) üste ekleniyor.
+  - Yazılar: "katmanlar" halinde geliyor, hepsi proje boyutunda şeffaf PNG.
+    still = tek resim, sadece kendi zaman aralığında (enable=between(t, start, end)) üste eklenir.
+    seq   = efektli kısım, kare kare PNG dizisi; zamanında başlasın diye setpts ile kaydırılır.
   - Ses: timeline boyunca sessizlik. Her ses klibi kesilip (atrim) yerine geciktirilerek (adelay)
     sessizlikle karıştırılıyor (amix).
 */
@@ -72,11 +73,16 @@ const buildFilters = (job, probes) => {
     current = `vb${i}`;
   });
 
-  job.texts.forEach((text, i) => {
-    const input = job.sources.length + i; // önce videolar, sonra yazı PNG'leri
-    filters.push(
-      `[${current}][${input}:v]overlay=0:0:enable='between(t,${num(text.start)},${num(text.end)})'[t${i}]`
-    );
+  job.layers.forEach((layer, i) => {
+    const input = job.sources.length + i; // önce videolar, sonra yazı katmanları
+    if (layer.type === 'still') {
+      filters.push(
+        `[${current}][${input}:v]overlay=0:0:enable='between(t,${num(layer.start)},${num(layer.end)})'[t${i}]`
+      );
+    } else {
+      filters.push(`[${input}:v]setpts=PTS-STARTPTS+${num(layer.start)}/TB[ls${i}]`);
+      filters.push(`[${current}][ls${i}]overlay=0:0:eof_action=pass[t${i}]`);
+    }
     current = `t${i}`;
   });
 
@@ -114,12 +120,21 @@ const exportVideo = async (job, onProgress) => {
       probes.push(await probeSource(source.path));
     }
 
-    // yazı resimlerini geçici klasöre yaz
+    // yazı katmanlarını geçici klasöre yaz
     const textInputs = [];
-    job.texts.forEach((text, i) => {
-      const pngPath = path.join(tempDir, `text_${i}.png`);
-      fs.writeFileSync(pngPath, Buffer.from(text.png));
-      textInputs.push('-i', pngPath);
+    job.layers.forEach((layer, i) => {
+      if (layer.type === 'still') {
+        const pngPath = path.join(tempDir, `layer_${i}.png`);
+        fs.writeFileSync(pngPath, Buffer.from(layer.png));
+        textInputs.push('-i', pngPath);
+      } else {
+        const dir = path.join(tempDir, `layer_${i}`);
+        fs.mkdirSync(dir);
+        layer.frames.forEach((frame, n) => {
+          fs.writeFileSync(path.join(dir, `frame_${String(n).padStart(5, '0')}.png`), Buffer.from(frame));
+        });
+        textInputs.push('-framerate', String(layer.fps), '-i', path.join(dir, 'frame_%05d.png'));
+      }
     });
 
     const args = [
