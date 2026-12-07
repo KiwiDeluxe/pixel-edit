@@ -12,6 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const ort = require('onnxruntime-node');
+const { detectLanguage, isKokoroVoice } = require('./voice-text');
 
 let engine = null; // { dir, cfg, indexer, dp, enc, est, voc }
 const styleCache = new Map();
@@ -54,10 +55,6 @@ const blendStyles = (a, b, mix) => {
 };
 
 /* --- YAZIYI HAZIRLA --- */
-
-// Dil verilmemişse tahmin et: Türkçe harf ya da sık Türkçe kelime varsa Türkçe
-const TR_WORDS = /\b(ve|bir|bu|da|de|ne|için|ile|çok|gibi|ama|sen|ben|biz|mi|mı|var|yok|nasıl|neden|şimdi|evet|hayır)\b/i;
-const detectLanguage = (text) => (/[çğıöşüÇĞİÖŞÜ]/.test(text) || TR_WORDS.test(text) ? 'tr' : 'en');
 
 const REPLACEMENTS = [
   [/[–‑—]/g, '-'], [/_/g, ' '], [/[“”]/g, '"'], [/[‘’´`]/g, "'"],
@@ -186,14 +183,177 @@ const normalize = (wav) => {
   return wav.map((v) => v * gain);
 };
 
+/* ---------- KOKORO (sadece İngilizce, çok doğal) ---------- */
+/*
+  Kokoro-82M (Apache-2.0). Adımlar: yazı -> fonetik (espeak, "phonemizer" paketi) -> her fonetik harf bir sayı
+  -> ses rengi (voice dosyasında, cümle uzunluğuna göre bir satır) -> model -> 24 kHz ses.
+  Yazı düzeltmeleri ve fonetik düzeltmeleri kokoro-js'ten (Apache-2.0) uyarlandı.
+*/
+let kokoro = null; // { dir, session, vocab }
+const kokoroVoices = new Map();
+
+const loadKokoro = async (dir) => {
+  if (kokoro && kokoro.dir === dir) return kokoro;
+  const tokenizer = JSON.parse(fs.readFileSync(path.join(dir, 'tokenizer.json'), 'utf8'));
+  kokoro = {
+    dir,
+    session: await ort.InferenceSession.create(path.join(dir, 'onnx', 'model.onnx')),
+    vocab: tokenizer.model.vocab
+  };
+  return kokoro;
+};
+
+// Ses dosyası: 510 satır x 256 sayı (her satır o uzunluktaki cümleler için ses rengi)
+const loadKokoroVoice = (dir, name) => {
+  const file = path.join(dir, 'voices', `${name}.bin`);
+  if (!kokoroVoices.has(file)) {
+    const bytes = fs.readFileSync(file);
+    kokoroVoices.set(file, new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length)));
+  }
+  return kokoroVoices.get(file);
+};
+
+const blendVoices = (a, b, mix) => (b && mix > 0 ? a.map((v, i) => v + (b[i] - v) * mix) : a);
+
+// Sayılar ve kısaltmalar okunabilir olsun (basit İngilizce düzeltmeler)
+const normalizeEnglish = (text) =>
+  text
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”«»]/g, '"')
+    .replace(/[^\S \n]/g, ' ')
+    .replace(/ {2,}/g, ' ')
+    .replace(/\bD[Rr]\.(?= [A-Z])/g, 'Doctor')
+    .replace(/\b(?:Mr\.|MR\.(?= [A-Z]))/g, 'Mister')
+    .replace(/\b(?:Ms\.|MS\.(?= [A-Z]))/g, 'Miss')
+    .replace(/\b(?:Mrs\.|MRS\.(?= [A-Z]))/g, 'Mrs')
+    .replace(/\betc\.(?! [A-Z])/gi, 'etc')
+    .replace(/\b(y)eah?\b/gi, "$1e'a")
+    .replace(/(?<=\d),(?=\d)/g, '')
+    .replace(/(?<=\d)-(?=\d)/g, ' to ')
+    .replace(/\$(\d+)/g, '$1 dollars')
+    .replace(/(\d+)%/g, '$1 percent')
+    .trim();
+
+const PUNCTUATION = /(\s*[;:,.!?¡¿—…"«»“”(){}[\]]+\s*)+/g;
+
+// Yazı -> fonetik. Noktalama olduğu gibi kalır (model duraklamaları ve tonlamayı ondan öğrenir)
+const phonemizeEnglish = async (text) => {
+  const { phonemize } = require('phonemizer');
+  const clean = normalizeEnglish(text);
+  const parts = [];
+  let last = 0;
+  for (const match of clean.matchAll(PUNCTUATION)) {
+    if (last < match.index) parts.push({ punct: false, text: clean.slice(last, match.index) });
+    parts.push({ punct: true, text: match[0] });
+    last = match.index + match[0].length;
+  }
+  if (last < clean.length) parts.push({ punct: false, text: clean.slice(last) });
+  const phonemes = (await Promise.all(parts.map(async (p) => (p.punct ? p.text : (await phonemize(p.text, 'en-us')).join(' '))))).join('');
+  return phonemes
+    .replace(/kəkˈoːɹoʊ/g, 'kˈoʊkəɹoʊ')
+    .replace(/ʲ/g, 'j')
+    .replace(/r/g, 'ɹ')
+    .replace(/x/g, 'k')
+    .replace(/ɬ/g, 'l')
+    .replace(/(?<=[a-zɹː])(?=hˈʌndɹɪd)/g, ' ')
+    .replace(/ z(?=[;:,.!?¡¿—…"«»“” ]|$)/g, 'z')
+    .replace(/(?<=nˈaɪn)ti(?!ː)/g, 'di')
+    .trim();
+};
+
+const kokoroChunk = async (eng, phonemes, voice, speed) => {
+  const ids = [0];
+  for (const char of phonemes) {
+    const id = eng.vocab[char];
+    if (id != null) ids.push(id);
+  }
+  ids.push(0);
+  const n = Math.min(Math.max(ids.length - 2, 0), 509);
+  const style = voice.slice(n * 256, n * 256 + 256);
+  const { waveform } = await eng.session.run({
+    input_ids: new ort.Tensor('int64', BigInt64Array.from(ids, (x) => BigInt(x)), [1, ids.length]),
+    style: new ort.Tensor('float32', style, [1, 256]),
+    speed: new ort.Tensor('float32', Float32Array.of(speed), [1])
+  });
+  return Float32Array.from(waveform.data);
+};
+
+// Kokoro ile seslendir. Cümleler ayrı ayrı okunur (model bir seferde ~500 fonetik harf alır)
+const synthesizeKokoro = async (options, onProgress) => {
+  const eng = await loadKokoro(options.dir);
+  const voice = blendVoices(
+    loadKokoroVoice(options.dir, options.voice),
+    options.blendVoice ? loadKokoroVoice(options.dir, options.blendVoice) : null,
+    options.blend || 0
+  );
+  const chunks = chunkText(options.text.replace(/\s+/g, ' ').trim(), 220);
+  if (!chunks.length) throw new Error('There is nothing to read.');
+  const phonemes = [];
+  for (const chunk of chunks) phonemes.push(await phonemizeEnglish(chunk));
+  const sampleRate = 24000;
+
+  const render = async (speed) => {
+    const parts = [];
+    for (let i = 0; i < phonemes.length; i++) {
+      parts.push(trimSilence(await kokoroChunk(eng, phonemes[i], voice, speed), sampleRate));
+      onProgress((i + 1) / phonemes.length);
+    }
+    return joinParts(parts, Math.round((0.2 / speed) * sampleRate));
+  };
+  let speed = options.speed || 1;
+  let samples = await render(speed);
+  // FIT TO TEXT: sığmadıysa SIĞAN EN YAVAŞ hızı ara (ikiye bölerek). Kokoro'da süre hızla düzgün değişmiyor:
+  // bir noktadan sonra cümle arası duraklamayı atlayıp birden kısalıyor, o yüzden basit oran hesabı ıskalıyor.
+  const fits = (wav) => wav.length / sampleRate <= options.fitTo;
+  if (options.fitTo > 0 && !fits(samples)) {
+    let lo = speed;
+    let hi = Math.max(speed, options.maxSpeed || 1.6);
+    let best = await render(hi);
+    let bestSpeed = hi;
+    if (fits(best)) {
+      for (let i = 0; i < 3; i++) {
+        const mid = (lo + hi) / 2;
+        const wav = await render(mid);
+        if (fits(wav)) {
+          hi = mid;
+          best = wav;
+          bestSpeed = mid;
+        } else {
+          lo = mid;
+        }
+      }
+    }
+    samples = best;
+    speed = bestSpeed;
+  }
+  return { samples: normalize(trimSilence(samples, sampleRate)), sampleRate, lang: 'en', speed };
+};
+
+// Parçaları aralarında kısa sessizlikle birleştir
+const joinParts = (parts, gap) => {
+  const out = new Float32Array(parts.reduce((sum, p) => sum + p.length, 0) + gap * Math.max(0, parts.length - 1));
+  let offset = 0;
+  parts.forEach((part, i) => {
+    out.set(part, offset);
+    offset += part.length + (i < parts.length - 1 ? gap : 0);
+  });
+  return out;
+};
+
 /*
   options: { dir, text, lang ('auto'|'tr'|'en'), voice ('F1'...), blendVoice, blend (0-1),
              speed (1 = normal), steps, seed, fitTo (saniye, isteğe bağlı), maxSpeed }
   Dönüş: { samples: Float32Array, sampleRate, lang, speed }
 */
 const synthesize = async (options, onProgress = () => {}) => {
-  const eng = await loadEngine(options.dir);
   const lang = options.lang && options.lang !== 'auto' ? options.lang : detectLanguage(options.text);
+  // İngilizce + Kokoro sesi seçiliyse Kokoro; Türkçe satırlar Supertonic'in Türkçe sesiyle (trVoice) okunur
+  if (isKokoroVoice(options.voice)) {
+    if (lang === 'en') return synthesizeKokoro({ ...options, dir: options.kokoroDir }, onProgress);
+    const tr = options.trVoice || {};
+    options = { ...options, voice: tr.voice || 'F2', blendVoice: tr.blendVoice || null, blend: tr.blend || 0 };
+  }
+  const eng = await loadEngine(options.dir);
   const style = blendStyles(
     loadStyle(options.dir, options.voice || 'F1'),
     options.blendVoice ? loadStyle(options.dir, options.blendVoice) : null,
@@ -223,18 +383,11 @@ const synthesize = async (options, onProgress = () => {}) => {
     onProgress((i + 1) / chunks.length);
   }
   // parçalar arasında kısa bir nefes payı
-  const gap = Math.round((0.25 / speed) * sampleRate);
-  let samples = new Float32Array(parts.reduce((sum, p) => sum + p.length, 0) + gap * (parts.length - 1));
-  let offset = 0;
-  parts.forEach((part, i) => {
-    samples.set(part, offset);
-    offset += part.length + (i < parts.length - 1 ? gap : 0);
-  });
-  samples = normalize(trimSilence(samples, sampleRate));
+  const samples = normalize(trimSilence(joinParts(parts, Math.round((0.25 / speed) * sampleRate)), sampleRate));
   return { samples, sampleRate, lang, speed };
 };
 
-module.exports = { synthesize, cleanText, chunkText, detectLanguage };
+module.exports = { synthesize, cleanText, chunkText, detectLanguage, phonemizeEnglish, isKokoroVoice };
 
 // utilityProcess olarak çalışıyorsak ana süreçten gelen işleri dinle
 if (process.parentPort) {

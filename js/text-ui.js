@@ -32,7 +32,7 @@ const fillMediaInspector = (clip) => {
   if (isVoice) {
     const s = clip.voiceSettings || {};
     panel.querySelector('#voiceSaid').textContent =
-      `"${clip.voiceText || ''}"` + (s.voice ? `  ·  ${s.voice}${s.blendVoice && s.blend ? ' + ' + s.blendVoice : ''}` : '');
+      `"${clip.voiceText || ''}"` + (s.voice ? `  ·  ${voiceName(s.voice)}${s.blendVoice && s.blend ? ' + ' + voiceName(s.blendVoice) : ''}` : '');
   }
   if (!isAudio) {
     return;

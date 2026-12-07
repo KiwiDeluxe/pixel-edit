@@ -162,6 +162,39 @@ module.exports = {
     const blended = await speak(js, { text: EN, voice: 'F2', blendVoice: 'M5', blend: 0.6 });
     expect('BLEND with a male voice lowers the pitch', pitchOf(blended.path) < pitchOf(base.path) * 0.85, `${pitchOf(base.path).toFixed(0)} -> ${pitchOf(blended.path).toFixed(0)} Hz`);
 
+    // --- KOKORO: İngilizce için çok doğal sesler (ilk kullanımda uygulama indirir)
+    const kokoro = await speak(js, { text: EN, voice: 'af_heart', blendVoice: 'af_bella', blend: 0.5 });
+    expect('Kokoro English voice works (model downloaded by the app)', kokoro && kokoro.ok && kokoro.lang === 'en', kokoro && kokoro.error);
+    expect('Kokoro voice is a girl voice (pitch ~200 Hz)', pitchOf(kokoro.path) > 170, pitchOf(kokoro.path).toFixed(0));
+    const kFast = await speak(js, { text: EN, voice: 'af_heart', speed: 1.4 });
+    expect('Kokoro SPEED works', kFast.duration < kokoro.duration / 1.2, `${kokoro.duration.toFixed(2)} -> ${kFast.duration.toFixed(2)}`);
+    const kFit = await speak(js, { text: EN, voice: 'af_heart', fitTo: kokoro.duration * 0.8 });
+    expect('Kokoro FIT TO TEXT fits, without reading faster than needed', kFit.duration <= kokoro.duration * 0.8 && kFit.duration > kokoro.duration * 0.6, `${kokoro.duration.toFixed(2)} -> ${kFit.duration.toFixed(2)}`);
+    const trFallback = await speak(js, { text: TR, voice: 'af_heart', trVoice: { voice: 'F2', blendVoice: 'F4', blend: 0.4, pitch: 5 } });
+    expect('Turkish line with an English-only voice is read by the Turkish voice', trFallback.ok && trFallback.lang === 'tr', trFallback.error || trFallback.lang);
+    // uygulamanın altyazı motoru Kokoro sesini anlıyor mu?
+    await js(`(async () => {
+      const clip = ${voiceClips}[0];
+      const src = await loadSource({ id: nextSourceId++, name: 'k', path: ${JSON.stringify(kokoro.path)}, url: 'file://' + ${JSON.stringify(kokoro.path)}, kind: 'voice' });
+      sources.push(src);
+      window.__kokoroJob = { duration: timeline.duration, sources: [{ id: src.id, path: src.path }],
+        audioClips: [{ sourceId: src.id, start: 1, end: 1 + src.duration, in: 0, volume: 100, fadeIn: 0, fadeOut: 0, crush: null }] };
+      return true;
+    })()`);
+    const heardK = await js("window.pixelEdit.transcribe(window.__kokoroJob, { quality: 'fast', language: 'en' })");
+    const kText = heardK.words.map((w) => w.text).join(' ');
+    expect('Kokoro voice is understood (Whisper word error < 20%)', wer(EN, kText, 'en') < 0.2, `${(wer(EN, kText, 'en') * 100).toFixed(0)}% "${kText}"`);
+
+    // pencere: iki ses grubu, İngilizce ses seçiliyken "Türkçe satırları kim okusun" görünür
+    await js("Object.assign(voicePrefs, VOICE_PRESETS.cheerful); openVoiceDialog()");
+    await wait(200);
+    expect('dialog shows English (13) + Turkish/English (10) voices', await js("document.querySelectorAll('#voiceGridEn button').length === 13 && document.querySelectorAll('#voiceGrid button').length === 10"));
+    expect('CHEERFUL: English girl voice, Turkish fallback shown', await js("document.querySelector('#voiceGridEn .active').dataset.voice === 'af_heart' && !document.querySelector('#voiceTrRow').hidden"));
+    expect('blend list only has voices of the same kind', await js("[...document.querySelectorAll('#voiceBlendVoice option')].every((o) => !o.value || isEnglishVoice(o.value))"));
+    await js("document.querySelector('#voiceGrid [data-voice=F3]').click(); true");
+    expect('picking a Turkish voice hides the fallback + clears an English blend', await js("document.querySelector('#voiceTrRow').hidden && voicePrefs.blendVoice === ''"));
+    await js("closeVoiceDialog(); Object.assign(voicePrefs, { voice: 'F2', blendVoice: 'F4', blend: 40, pitch: 5 }); true");
+
     // --- oynatma: ses klibinin olduğu yerde sesi çalar, 8-bit açılınca efekt devreye girer
     await js(`(() => { const c = ${voiceClips}[0]; c.crush = true; selectClip(c.id); setTime(c.start + 0.4); play(); return true; })()`);
     await wait(500);

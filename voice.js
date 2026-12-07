@@ -5,29 +5,49 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { ffmpegPath } = require('./exporter');
+const { detectLanguage, isKokoroVoice } = require('./voice-text');
 
-// Supertonic 3: Türkçe + İngilizce (ve 29 dil daha), 5 kadın + 5 erkek ses. Sürümü sabit: hep aynı model iner.
-const MODEL = {
-  id: 'Supertone/supertonic-3',
-  revision: '3cadd1ee6394adea1bd021217a0e650ede09a323',
-  folder: 'supertonic-3',
-  sizeMB: 400,
-  files: [
-    'onnx/tts.json',
-    'onnx/unicode_indexer.json',
-    'onnx/duration_predictor.onnx',
-    'onnx/text_encoder.onnx',
-    'onnx/vocoder.onnx',
-    'onnx/vector_estimator.onnx',
-    ...['F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'M2', 'M3', 'M4', 'M5'].map((v) => `voice_styles/${v}.json`)
-  ]
+// İki model, ikisi de sürümü sabit (hep aynı dosyalar iner):
+// - Supertonic 3: Türkçe + İngilizce (ve 29 dil daha), 5 kadın + 5 erkek ses
+// - Kokoro 82M: sadece İngilizce ama çok doğal, insansı (neşeli kız sesleri: heart, bella...)
+const KOKORO_VOICES = ['af_heart', 'af_bella', 'af_sarah', 'af_nicole', 'af_sky', 'af_nova', 'af_aoede', 'af_kore',
+  'bf_emma', 'am_michael', 'am_puck', 'am_fenrir', 'bm_george'];
+const MODELS = {
+  supertonic: {
+    id: 'Supertone/supertonic-3',
+    revision: '3cadd1ee6394adea1bd021217a0e650ede09a323',
+    folder: 'supertonic-3',
+    sizeMB: 400,
+    files: [
+      'onnx/tts.json',
+      'onnx/unicode_indexer.json',
+      'onnx/duration_predictor.onnx',
+      'onnx/text_encoder.onnx',
+      'onnx/vocoder.onnx',
+      'onnx/vector_estimator.onnx',
+      ...['F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'M2', 'M3', 'M4', 'M5'].map((v) => `voice_styles/${v}.json`)
+    ]
+  },
+  kokoro: {
+    id: 'onnx-community/Kokoro-82M-v1.0-ONNX',
+    revision: '1939ad2a8e416c0acfeecc08a694d14ef25f2231',
+    folder: 'kokoro-82m',
+    sizeMB: 330,
+    files: ['tokenizer.json', 'onnx/model.onnx', ...KOKORO_VOICES.map((v) => `voices/${v}.bin`)]
+  }
 };
 
 // Modeller altyazı modelleriyle aynı yere iner (testler PIXEL_EDIT_MODELS_DIR ile yönlendirir)
 const modelsDir = () => process.env.PIXEL_EDIT_MODELS_DIR || path.join(app.getPath('userData'), 'models');
-const modelDir = () => path.join(modelsDir(), MODEL.folder);
-const isDownloaded = () => MODEL.files.every((file) => fs.existsSync(path.join(modelDir(), file)));
-const modelStatus = () => ({ sizeMB: MODEL.sizeMB, downloaded: isDownloaded() });
+const modelDir = (model) => path.join(modelsDir(), model.folder);
+const isDownloaded = (model) => model.files.every((file) => fs.existsSync(path.join(modelDir(model), file)));
+const modelStatus = () => {
+  const status = {};
+  Object.entries(MODELS).forEach(([key, model]) => {
+    status[key] = { sizeMB: model.sizeMB, downloaded: isDownloaded(model) };
+  });
+  return status;
+};
 
 // Üretilen sesler kullanıcının uygulama klasöründe durur (proje dosyası bunların yolunu tutar)
 const voicesDir = () => {
@@ -43,11 +63,11 @@ let download = null; // indirilirken iptal edilebilsin (AbortController)
 /* --- MODEL İNDİRME --- */
 
 // Eksik dosyaları sırayla indir. Yarım dosya ".part" olarak iner, tamamlanınca adı düzelir.
-const downloadModel = async (onProgress) => {
-  const missing = MODEL.files.filter((file) => !fs.existsSync(path.join(modelDir(), file)));
+const downloadModel = async (model, onProgress) => {
+  const missing = model.files.filter((file) => !fs.existsSync(path.join(modelDir(model), file)));
   if (!missing.length) return;
   download = new AbortController();
-  const base = `https://huggingface.co/${MODEL.id}/resolve/${MODEL.revision}/`;
+  const base = `https://huggingface.co/${model.id}/resolve/${model.revision}/`;
 
   // önce boyutları öğren (ilerleme çubuğu için)
   const sizes = await Promise.all(missing.map(async (file) => {
@@ -58,7 +78,7 @@ const downloadModel = async (onProgress) => {
   let done = 0;
 
   for (const file of missing) {
-    const target = path.join(modelDir(), file);
+    const target = path.join(modelDir(model), file);
     fs.mkdirSync(path.dirname(target), { recursive: true });
     const response = await fetch(base + file, { signal: download.signal, redirect: 'follow' });
     if (!response.ok) throw new Error(`Download failed (${response.status})`);
@@ -67,7 +87,7 @@ const downloadModel = async (onProgress) => {
       for await (const chunk of response.body) {
         if (!out.write(chunk)) await new Promise((resolve) => out.once('drain', resolve));
         done += chunk.length;
-        onProgress({ phase: 'download', progress: Math.min(1, done / total) });
+        onProgress({ phase: 'download', model: model.folder, progress: Math.min(1, done / total) });
       }
     } finally {
       await new Promise((resolve) => out.end(resolve));
@@ -110,7 +130,11 @@ const runWorker = (options, outPath, onProgress) =>
     };
     proc.on('message', onMessage);
     proc.on('exit', onExit);
-    proc.postMessage({ type: 'speak', options: { ...options, dir: modelDir() }, outPath });
+    proc.postMessage({
+      type: 'speak',
+      options: { ...options, dir: modelDir(MODELS.supertonic), kokoroDir: modelDir(MODELS.kokoro) },
+      outPath
+    });
   });
 
 // Ham sesi (32-bit float) WAV'a çevir; perde ayarı varsa rubberband ile (konuşma hızı değişmeden, formant korunarak)
@@ -143,9 +167,12 @@ const friendlyError = (message) => {
 const speak = async (options, onProgress) => {
   cancelled = false;
   try {
-    if (!isDownloaded()) {
-      onProgress({ phase: 'download', progress: 0 });
-      await downloadModel(onProgress);
+    // bu satır için hangi model lazım? (Kokoro sesi + İngilizce = Kokoro, gerisi Supertonic)
+    const lang = options.lang && options.lang !== 'auto' ? options.lang : detectLanguage(options.text);
+    const model = isKokoroVoice(options.voice) && lang === 'en' ? MODELS.kokoro : MODELS.supertonic;
+    if (!isDownloaded(model)) {
+      onProgress({ phase: 'download', model: model.folder, progress: 0 });
+      await downloadModel(model, onProgress);
     }
     if (cancelled) return { cancelled: true };
     onProgress({ phase: 'speak', progress: 0 });
@@ -157,7 +184,10 @@ const speak = async (options, onProgress) => {
       const result = await runWorker(options, rawPath, onProgress);
       if (!result.ok) return result.cancelled ? result : { error: friendlyError(result.error) };
       if (cancelled) return { cancelled: true };
-      const wav = await toWav(rawPath, result.sampleRate, options.pitch || 0, outPath);
+      // Kokoro sesi seçiliyken Türkçe satır Supertonic'in Türkçe sesiyle okunur: onun perdesi kullanılır
+      const fallback = isKokoroVoice(options.voice) && result.lang !== 'en' && options.trVoice;
+      const pitch = fallback ? options.trVoice.pitch || 0 : options.pitch || 0;
+      const wav = await toWav(rawPath, result.sampleRate, pitch, outPath);
       if (!wav.ok) return { error: wav.error || 'Could not save the voice.' };
       return { ok: true, path: outPath, duration: result.length / result.sampleRate, lang: result.lang };
     } finally {
@@ -175,4 +205,4 @@ const cancel = () => {
   if (worker) worker.kill();
 };
 
-module.exports = { speak, cancel, modelStatus, MODEL };
+module.exports = { speak, cancel, modelStatus, MODELS, KOKORO_VOICES };

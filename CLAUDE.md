@@ -138,6 +138,12 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   Üretilen WAV'lar userData/voices'ta; her biri `kind: 'voice'` kaynağı (medya listesinde görünmez), klipler mediaClips'te `type: 'voice'`
   (voiceText, textId, voiceSettings) ve A2 VOICE kanalında, yazılar gibi şeritli (`assignLanes`). Yazı kaydırılınca bağlı sesi de kayar.
   Proje kaydında sadece kullanılan ses kaynakları; açarken dosyası silinmiş ses klipleri sessizce atlanır.
+  İNGİLİZCE İÇİN KOKORO (kullanıcı: "neşeli kız sesi, daha insancıl/gerçekçi" istedi): onnx-community/Kokoro-82M-v1.0-ONNX (Apache-2.0, model.onnx fp32
+  ~330 MB, revision sabit, 13 ses), userData/models/kokoro-82m. Fonetik: `phonemizer` npm (espeak-ng wasm). speaker.js `synthesizeKokoro`
+  (yazı düzeltme + fonetik kokoro-js'ten uyarlandı; ses rengi = voice .bin'den cümle uzunluğuna göre satır). Hızlı (~gerçek zamanlı), Whisper ile %0 hata.
+  Kokoro sesi (af_/bf_/am_/bm_) seçiliyken Türkçe satırlar otomatik Supertonic'le okunur (`trVoice`, varsayılan HYPE). `voice-text.js` = ortak dil tespiti.
+  Varsayılan hazır ayar CHEERFUL = af_heart + %50 af_bella. Fit: Kokoro'da süre hızla düzgün değişmiyor (1.3x->1.4x duraklama atlanıyor), ikiye bölerek sığan en yavaş hız aranır.
+  Elenenler: Chatterbox multilingual (Türkçesi kötü, neşesiz, ~10x yavaş, 1.5 GB) — kullanıcı dinleyip reddetti.
   8-BIT: ses kliplerinde crush/crushBits/crushRate (Hz)/crushMix (`CRUSH_DEFAULTS`, `CRUSH_PRESETS`); önizlemede AudioWorklet (`js/crusher-worklet.js`,
   zincir audio -> crusher -> gain), export'ta `exporter.js` `crushSamples` (AYNI hesap; klip önce f32'ye çıkarılıp işlenir, ayrı girdi olur).
   FFmpeg acrusher KULLANILMAZ (bazı ayarlarda hiç işlemiyor / nan veriyordu). Test: OfflineAudioContext ile worklet = crushSamples birebir.

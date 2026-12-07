@@ -9,32 +9,51 @@
   Her WAV bir "voice" kaynağı olur, timeline'da yazının başladığı anda bir ses klibi olarak durur.
 */
 
-// Modelin 10 hazır sesi (ölçülen perde/hıza göre kısa tarif)
-const VOICES = [
-  ['F1', 'warm'], ['F2', 'bright'], ['F3', 'soft'], ['F4', 'quick'], ['F5', 'low'],
-  ['M1', 'light'], ['M2', 'deep'], ['M3', 'quick'], ['M4', 'calm'], ['M5', 'bass']
+// İki ses ailesi:
+// - Kokoro: sadece İngilizce, çok doğal/insansı (af_ = Amerikan kadın, bf_ = İngiliz kadın, am_/bm_ = erkek)
+// - Supertonic: Türkçe + İngilizce (F = kadın, M = erkek; tarifler ölçülen perde/hıza göre)
+const EN_VOICES = [
+  ['af_heart', 'HEART', 'warm'], ['af_bella', 'BELLA', 'lively'], ['af_sarah', 'SARAH', 'clear'],
+  ['af_nicole', 'NICOLE', 'soft'], ['af_sky', 'SKY', 'airy'], ['af_nova', 'NOVA', 'calm'],
+  ['af_aoede', 'AOEDE', 'smooth'], ['af_kore', 'KORE', 'low'], ['bf_emma', 'EMMA', 'british'],
+  ['am_michael', 'MICHAEL', 'male'], ['am_puck', 'PUCK', 'male'], ['am_fenrir', 'FENRIR', 'male'],
+  ['bm_george', 'GEORGE', 'british m']
 ];
+const VOICES = [
+  ['F1', 'F1', 'warm'], ['F2', 'F2', 'bright'], ['F3', 'F3', 'soft'], ['F4', 'F4', 'quick'], ['F5', 'F5', 'low'],
+  ['M1', 'M1', 'light'], ['M2', 'M2', 'deep'], ['M3', 'M3', 'quick'], ['M4', 'M4', 'calm'], ['M5', 'M5', 'bass']
+];
+const isEnglishVoice = (id) => /^[ab][fm]_/.test(id || '');
+const voiceName = (id) => ([...EN_VOICES, ...VOICES].find((v) => v[0] === id) || [id, id])[1];
 
-// Hazır ayarlar. HYPE: kullanıcının referansı gibi enerjik, parlak, hızlı genç kadın sesi
-// (F2 + biraz F4 karışımı, 5 yarım ton tiz -> ~280 Hz)
+// İngilizce ses seçiliyken Türkçe satırları okuyacak Supertonic sesi
+const TR_VOICES = {
+  hype: { label: 'HYPE (F2 + F4, bright)', voice: 'F2', blendVoice: 'F4', blend: 0.4, pitch: 5 },
+  ...Object.fromEntries(VOICES.map(([id, , tag]) => [id, { label: `${id} · ${tag}`, voice: id, blendVoice: null, blend: 0, pitch: 0 }]))
+};
+
+// Hazır ayarlar.
+// CHEERFUL: neşeli, doğal genç kadın sesi (Kokoro HEART + BELLA karışımı); Türkçe satırlar HYPE ile.
+// HYPE: kullanıcının referansı gibi enerjik, tiz, hızlı (Supertonic F2 + F4, +5 yarım ton -> ~280 Hz), Türkçe de okur.
 const VOICE_PRESETS = {
+  cheerful: { label: 'CHEERFUL', voice: 'af_heart', blendVoice: 'af_bella', blend: 50, speed: 1.05, pitch: 0, crush: false, trVoice: 'hype' },
   hype: { label: 'HYPE', voice: 'F2', blendVoice: 'F4', blend: 40, speed: 1.05, pitch: 5, crush: false },
-  narrator: { label: 'NARRATOR', voice: 'M4', blendVoice: '', blend: 0, speed: 0.95, pitch: 0, crush: false },
+  narrator: { label: 'NARRATOR', voice: 'am_michael', blendVoice: '', blend: 0, speed: 0.95, pitch: 0, crush: false, trVoice: 'M4' },
   chipmunk: { label: 'CHIPMUNK', voice: 'F4', blendVoice: '', blend: 0, speed: 1.1, pitch: 9, crush: false },
   robot: { label: '8-BIT BOT', voice: 'M3', blendVoice: '', blend: 0, speed: 1, pitch: -2, crush: true }
 };
-const VOICE_STEPS = { best: 10, fast: 5 }; // kalite = modelin kaç adımda "temizlediği"
+const VOICE_STEPS = { best: 10, fast: 5 }; // kalite = Supertonic'in kaç adımda "temizlediği"
 
 const VOICE_PREF_DEFAULTS = {
-  ...VOICE_PRESETS.hype, lang: 'auto', quality: 'best', fit: true, oneTake: false
+  ...VOICE_PRESETS.cheerful, lang: 'auto', quality: 'best', fit: true, oneTake: false
 };
 let voicePrefs = { ...VOICE_PREF_DEFAULTS };
 try {
-  voicePrefs = { ...VOICE_PREF_DEFAULTS, ...JSON.parse(localStorage.getItem('pixelEditVoicePrefs') || '{}') };
+  voicePrefs = { ...VOICE_PREF_DEFAULTS, ...JSON.parse(localStorage.getItem('pixelEditVoicePrefs2') || '{}') };
 } catch (error) {
   // bozuk ayar: varsayılanlar
 }
-const saveVoicePrefs = () => localStorage.setItem('pixelEditVoicePrefs', JSON.stringify(voicePrefs));
+const saveVoicePrefs = () => localStorage.setItem('pixelEditVoicePrefs2', JSON.stringify(voicePrefs));
 
 let voiceRunning = false;
 let voiceCancelled = false;
@@ -52,6 +71,7 @@ const speakOptions = (text, prefs, fitTo) => ({
   speed: prefs.speed,
   pitch: prefs.pitch,
   steps: VOICE_STEPS[prefs.quality] || VOICE_STEPS.best,
+  trVoice: TR_VOICES[prefs.trVoice] || TR_VOICES.hype,
   seed: prefs.seed || 1 + Math.floor(Math.random() * 1e9), // her üretim yeni bir "take"
   fitTo: prefs.fit && fitTo > 0 ? fitTo : 0
 });
@@ -138,7 +158,7 @@ const onVoiceProgress = (p) => {
   const { index, count } = voiceJobInfo;
   const bar = document.querySelector('#voiceBar').parentElement;
   if (p.phase === 'download') {
-    showVoiceState({ title: `DOWNLOADING VOICE MODEL... ${Math.round(p.progress * 100)}%`, progress: p.progress, detail: 'One-time download, then it works offline.' });
+    showVoiceState({ title: `DOWNLOADING ${p.model === 'kokoro-82m' ? 'ENGLISH' : 'TURKISH'} VOICES... ${Math.round(p.progress * 100)}%`, progress: p.progress, detail: 'One-time download, then it works offline.' });
     bar.classList.remove('busy');
     return;
   }
@@ -312,6 +332,20 @@ const fillVoiceForm = () => {
     group.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.value === voicePrefs[group.dataset.vgroup]));
   });
   modal.querySelectorAll('.voice-grid button').forEach((b) => b.classList.toggle('active', b.dataset.voice === voicePrefs.voice));
+  // karışım sadece aynı aileden bir sesle olabilir (Kokoro + Kokoro, Supertonic + Supertonic)
+  const english = isEnglishVoice(voicePrefs.voice);
+  const family = english ? EN_VOICES : VOICES;
+  if (voicePrefs.blendVoice && isEnglishVoice(voicePrefs.blendVoice) !== english) voicePrefs.blendVoice = '';
+  const blendSelect = document.querySelector('#voiceBlendVoice');
+  blendSelect.innerHTML = '<option value="">NONE</option>';
+  family.filter(([id]) => id !== voicePrefs.voice).forEach(([id, name, tag]) => {
+    const option = document.createElement('option');
+    option.value = id;
+    option.textContent = `${name} · ${tag}`;
+    blendSelect.appendChild(option);
+  });
+  document.querySelector('#voiceTrRow').hidden = !english;
+  document.querySelector('#voiceTrVoice').value = voicePrefs.trVoice || 'hype';
   modal.querySelectorAll('.voice-presets button').forEach((b) => {
     const preset = VOICE_PRESETS[b.dataset.preset];
     b.classList.toggle('active', Object.keys(preset).every((k) => k === 'label' || preset[k] === voicePrefs[k]));
@@ -357,9 +391,12 @@ const openVoiceDialog = async (options = {}) => {
   showVoiceState({ working: false });
   document.querySelector('#voiceModal').hidden = false;
   const status = await window.pixelEdit.getVoiceModel();
-  document.querySelector('#voiceModelInfo').textContent = status.downloaded
-    ? 'Runs on your computer: nothing is uploaded. Turkish + English.'
-    : `First time: downloads the voice model (${status.sizeMB} MB), then works offline. Turkish + English.`;
+  const missing = [];
+  if (!status.kokoro.downloaded) missing.push(`English voices ${status.kokoro.sizeMB} MB`);
+  if (!status.supertonic.downloaded) missing.push(`Turkish + English voices ${status.supertonic.sizeMB} MB`);
+  document.querySelector('#voiceModelInfo').textContent = missing.length
+    ? `Runs on your computer, nothing is uploaded. First use downloads: ${missing.join(', ')} (one time).`
+    : 'Runs on your computer: nothing is uploaded.';
 };
 
 const closeVoiceDialog = () => {
@@ -397,25 +434,31 @@ const initVoice = () => {
     });
     presets.appendChild(button);
   });
-  const grid = document.querySelector('#voiceGrid');
-  const blendSelect = document.querySelector('#voiceBlendVoice');
-  blendSelect.innerHTML = '<option value="">NONE</option>';
-  VOICES.forEach(([id, tag]) => {
-    const button = document.createElement('button');
-    button.dataset.voice = id;
-    button.innerHTML = `<b>${id}</b><small>${tag}</small>`;
-    button.title = `${id.startsWith('F') ? 'Female' : 'Male'} voice ${id.slice(1)} (${tag})`;
-    button.addEventListener('click', () => {
-      voicePrefs.voice = id;
-      saveVoicePrefs();
-      fillVoiceForm();
-      playSound('click');
+  // ses düğmeleri: üstte İngilizce (Kokoro), altta Türkçe + İngilizce (Supertonic)
+  const addVoiceButtons = (grid, list) => {
+    list.forEach(([id, name, tag]) => {
+      const button = document.createElement('button');
+      button.dataset.voice = id;
+      button.innerHTML = '<b></b><small></small>';
+      button.querySelector('b').textContent = name;
+      button.querySelector('small').textContent = tag;
+      button.addEventListener('click', () => {
+        voicePrefs.voice = id;
+        saveVoicePrefs();
+        fillVoiceForm();
+        playSound('click');
+      });
+      grid.appendChild(button);
     });
-    grid.appendChild(button);
+  };
+  addVoiceButtons(document.querySelector('#voiceGridEn'), EN_VOICES);
+  addVoiceButtons(document.querySelector('#voiceGrid'), VOICES);
+  const trSelect = document.querySelector('#voiceTrVoice');
+  Object.entries(TR_VOICES).forEach(([key, v]) => {
     const option = document.createElement('option');
-    option.value = id;
-    option.textContent = `${id} · ${tag}`;
-    blendSelect.appendChild(option);
+    option.value = key;
+    option.textContent = v.label;
+    trSelect.appendChild(option);
   });
 
   modal.querySelectorAll('[data-vgroup]').forEach((group) => {
@@ -437,6 +480,7 @@ const initVoice = () => {
     });
   };
   bind('#voiceBlendVoice', 'blendVoice', (el) => el.value, 'change');
+  bind('#voiceTrVoice', 'trVoice', (el) => el.value, 'change');
   bind('#voiceBlend', 'blend', (el) => Number(el.value));
   bind('#voiceSpeed', 'speed', (el) => Number(el.value));
   bind('#voicePitch', 'pitch', (el) => Number(el.value));

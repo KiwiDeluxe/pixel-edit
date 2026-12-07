@@ -1351,9 +1351,22 @@ body.moving-panel * {
   margin-bottom: 12px;
 }
 
-.voice-presets,
+.voice-presets {
+  grid-template-columns: repeat(5, 1fr);
+}
+
 .crush-presets {
   grid-template-columns: repeat(4, 1fr);
+}
+
+.voice-group {
+  margin: 4px 0 6px 0;
+  font-size: 15px;
+  color: color-mix(in srgb, var(--text) 60%, transparent);
+}
+
+.voice-modal .voice-blend {
+  width: 210px;
 }
 
 .voice-grid {
@@ -1399,10 +1412,6 @@ body.moving-panel * {
 
 .voice-presets button.active {
   background: var(--accent);
-}
-
-.voice-blend {
-  width: 150px;
 }
 
 .voice-modal input[type="range"]:disabled {
