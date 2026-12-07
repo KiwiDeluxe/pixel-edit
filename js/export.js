@@ -1,0 +1,182 @@
+// Export: timeline'ı FFmpeg işine çevirme, yazı katmanları, ilerleme penceresi.
+// (Tüm js/ dosyaları aynı global alanı paylaşır; sırası index.html'de.)
+
+/* ---------- EXPORT ---------- */
+
+const EXPORT_FPS = 30; // hareketli yazı karelerinin hızı
+
+const canvasToPng = async (canvas) => {
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  return new Uint8Array(await blob.arrayBuffer());
+};
+
+/*
+  Yazı katmanlarını export için hazırla (önizlemedeki drawTextClip ile birebir aynı çizim).
+  Hareketsiz kısım = tek PNG ("still"), efektli kısım = kare kare PNG dizisi ("seq").
+  Örn. fade in + fade out olan yazı: [giriş kareleri] [tek resim] [çıkış kareleri].
+  Sürekli (loop) efekt varsa yazının tamamı kare kare.
+*/
+const renderTextLayers = async (onProgress) => {
+  const canvas = document.createElement('canvas');
+  canvas.width = project.width;
+  canvas.height = project.height;
+  const ctx = canvas.getContext('2d');
+  const drawAt = (clip, t) => {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawTextClip(ctx, clip, t);
+  };
+
+  const plan = [];
+  textClips.forEach((clip) => {
+    const { inDur, outDur } = getTransitionDurations(clip);
+    if (clip.loopEffect && clip.loopEffect !== 'none') {
+      plan.push({ clip, anim: true, start: clip.start, end: clip.end });
+      return;
+    }
+    if (inDur > 0) plan.push({ clip, anim: true, start: clip.start, end: clip.start + inDur });
+    if (clip.end - outDur - (clip.start + inDur) > 0.001) {
+      plan.push({ clip, anim: false, start: clip.start + inDur, end: clip.end - outDur });
+    }
+    if (outDur > 0) plan.push({ clip, anim: true, start: clip.end - outDur, end: clip.end });
+  });
+
+  const frameCount = (seg) => Math.max(1, Math.round((seg.end - seg.start) * EXPORT_FPS));
+  const total = plan.reduce((sum, seg) => sum + (seg.anim ? frameCount(seg) : 1), 0);
+  let done = 0;
+  const layers = [];
+
+  for (const seg of plan) {
+    if (exportCancelRequested) return null; // hazırlanırken CANCEL'a basıldı
+    if (!seg.anim) {
+      drawAt(seg.clip, (seg.start + seg.end) / 2);
+      layers.push({ type: 'still', start: seg.start, end: seg.end, png: await canvasToPng(canvas) });
+      done++;
+      continue;
+    }
+    const frames = [];
+    for (let i = 0; i < frameCount(seg); i++) {
+      if (exportCancelRequested) return null;
+      drawAt(seg.clip, seg.start + i / EXPORT_FPS);
+      frames.push(await canvasToPng(canvas));
+      done++;
+      if (done % 5 === 0) onProgress(done / total);
+    }
+    layers.push({ type: 'seq', start: seg.start, end: seg.end, fps: EXPORT_FPS, frames });
+  }
+  return layers;
+};
+
+const showExportState = ({ title, progress, detail, done }) => {
+  document.querySelector('#exportModal').hidden = false;
+  if (title !== undefined) document.querySelector('#exportTitle').textContent = title;
+  if (progress !== undefined) document.querySelector('#exportBar').style.width = progress * 100 + '%';
+  if (detail !== undefined) document.querySelector('#exportDetail').textContent = detail;
+  document.querySelector('#exportCancel').hidden = !!done;
+  document.querySelector('#exportClose').hidden = !done;
+};
+
+let lastExportPath = '';
+let exportRunning = false; // geç gelen ilerleme mesajları "DONE!" yazısını ezmesin
+// CANCEL'a basıldı mı? Yazı katmanları hazırlanırken (FFmpeg daha başlamadan) de iptal edilebilsin diye
+let exportCancelRequested = false;
+
+const showExportCancelled = () => {
+  showExportState({ title: 'CANCELLED', progress: 0, detail: '', done: true });
+  setStatus('EXPORT CANCELLED');
+  return { ok: false, cancelled: true };
+};
+
+// Asıl export: timeline'ı bir "iş" paketine çevirip ana sürece (FFmpeg'e) yolla
+const runExport = async (outPath) => {
+  const video = getRes();
+  pause();
+  exportCancelRequested = false;
+  document.querySelector('#exportReveal').hidden = true;
+  showExportState({ title: 'PREPARING...', progress: 0, detail: outPath, done: false });
+
+  // fontlar yüklü olsun ki yazılar doğru çizilsin
+  await document.fonts.ready;
+  const byTime = (a, b) => a.start - b.start;
+  // sadece timeline'da kullanılan videolar FFmpeg'e girdi olarak verilir
+  const used = new Set(mediaClips.map((c) => c.sourceId));
+  const pick = (clip) => {
+    const { volume, fadeIn, fadeOut } = audioProps(clip);
+    return { sourceId: clip.sourceId, start: clip.start, end: clip.end, in: clip.in, volume, fadeIn, fadeOut };
+  };
+  const job = {
+    sources: sources.filter((src) => used.has(src.id)).map(({ id, path }) => ({ id, path })),
+    outPath,
+    width: project.width,
+    height: project.height,
+    duration: timeline.duration,
+    videoClips: mediaClips.filter((c) => c.type === 'video').sort(byTime).map(pick),
+    audioClips: mediaClips.filter((c) => c.type === 'audio').sort(byTime).map(pick),
+    layers: await renderTextLayers((progress) => {
+      showExportState({ title: `PREPARING TEXT... ${Math.round(progress * 100)}%`, progress });
+    })
+  };
+
+  if (exportCancelRequested || !job.layers) {
+    return showExportCancelled();
+  }
+
+  showExportState({ title: 'RENDERING...' });
+  setStatus('EXPORTING...');
+  playSound('start');
+  exportRunning = true;
+  const result = await window.pixelEdit.exportVideo(job);
+  exportRunning = false;
+
+  if (result.ok) {
+    lastExportPath = result.outPath;
+    document.querySelector('#exportReveal').hidden = false;
+    showExportState({ title: 'DONE!', progress: 1, detail: result.outPath, done: true });
+    setStatus('EXPORTED: ' + result.outPath.split('/').pop());
+    playSound('done');
+    confettiFx();
+  } else if (result.cancelled) {
+    showExportCancelled();
+  } else {
+    showExportState({ title: 'EXPORT FAILED', detail: result.error, done: true });
+    setStatus('EXPORT FAILED', 'error');
+  }
+  return result;
+};
+
+const startExport = async () => {
+  if (!timeline.duration) {
+    setStatus('IMPORT A VIDEO FIRST', 'error');
+    return;
+  }
+  if (sources.some((src) => !src.removed && !src.path)) {
+    setStatus('CANNOT FIND A SOURCE FILE ON DISK', 'error');
+    return;
+  }
+  const baseName = projectPath ? getProjectName() : (sources.find((src) => !src.removed) || sources[0]).name.replace(/\.[^.]+$/, '');
+  const outPath = await window.pixelEdit.chooseExportPath(baseName + '_pixel.mp4');
+  if (outPath) {
+    runExport(outPath);
+  }
+};
+
+const initExport = () => {
+  if (!window.pixelEdit) {
+    return; // köprü yoksa (tarayıcıda açılmışsa) export yok
+  }
+  document.querySelector('#exportBtn').addEventListener('click', startExport);
+  document.querySelector('#exportCancel').addEventListener('click', () => {
+    exportCancelRequested = true; // hazırlık aşamasındaysa orada dur
+    window.pixelEdit.cancelExport(); // FFmpeg çalışıyorsa onu durdur
+  });
+  document.querySelector('#exportClose').addEventListener('click', () => {
+    document.querySelector('#exportModal').hidden = true;
+  });
+  document.querySelector('#exportReveal').addEventListener('click', () => {
+    window.pixelEdit.revealFile(lastExportPath);
+  });
+
+  window.pixelEdit.onExportProgress((progress) => {
+    if (!exportRunning) return;
+    showExportState({ progress, title: `RENDERING... ${Math.round(progress * 100)}%` });
+  });
+};

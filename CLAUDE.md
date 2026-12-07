@@ -32,7 +32,7 @@ Uygulamanın arayüzündeki tüm yazılar İNGİLİZCE olacak.
 Video/ses işleme için FFmpeg kullanılması planlanıyor.
 
 ## Şu ana kadar yapılanlar
-- Electron kuruldu (`npm start` ile açılıyor). Dosyalar: main.js, index.html, style.css, script.js, package.json.
+- Electron kuruldu (`npm start` ile açılıyor). Dosya yapısı aşağıda ("Dosya yapısı").
 - Arayüz: CSS Grid ile klasik edit programı düzeni:
   üst bar (logo, FILE/EDIT/VIEW/HELP menüsü, EXPORT), solda MEDIA paneli (+ IMPORT, video listesi),
   ortada PREVIEW (kendi oynatma butonları, timecode), sağda THEME paneli, altta TIMELINE
@@ -96,7 +96,7 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
 - Medya listesinden video silme (X): timeline'da kullanılıyorsa confirm ile klipleriyle birlikte; geri alınabilir (`removeSource`, `setSourceRemoved`; kaynak gizlenir, yok edilmez).
 - Menüler: genel sistem (`data-menu` buton + `.dropdown`, `MENU_ACTIONS`, `MENU_OPENERS`, menü çubuğunda hover ile geçiş).
   EDIT (undo/redo/split/delete/araçlar/snap), VIEW (zoom, Project Size, Theme, Reset Panel Layout), HELP (Keyboard Shortcuts = `?` tuşu, About; `#helpModal`).
-- JUICE (`juice.js`, script.js'ten önce yüklenir): aksiyonlara kısa pikselli animasyon + 8-bit ses (hepsi < 0.5 sn). Kullanıcı bunu uygulamanın ayırt edici özelliği olarak istedi.
+- JUICE (`js/juice.js`, ilk yüklenen dosya): aksiyonlara kısa pikselli animasyon + 8-bit ses (hepsi < 0.5 sn). Kullanıcı bunu uygulamanın ayırt edici özelliği olarak istedi.
   Sesler Web Audio ile kodla üretilir (`SOUNDS`, `tone`, `noise`, `playSound(name)`): cut, add, remove, text, move, snap, undo, redo, save, error, start, done, click, theme, open.
   Animasyonlar tam ekran `#fxLayer` canvas'ında parçacıklar (`addFx`, `spawnParticles`): slashFx (kesme), dustFx (ekleme/taşıma), shatterFx (silme), sparkleFx (yazı),
   ringFx (kaydet), confettiFx (export bitti), pixelWipe (tema değişimi; tema setTimeout ile garanti uygulanır). DOM animasyonları `animateEl(el, sınıf)`:
@@ -123,6 +123,21 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   `-` / `+` / FIT butonları, klavyede - / = / 0, trackpad pinch ya da Cmd+tekerlek (mouse'un altındaki an sabit kalır, `setZoom`). En yakın 400px/sn.
   Cetvel zoom'a göre adım seçer (`RULER_STEPS`, 1 sn altı adımda 00:03.5 formatı). Oynarken playhead ekrandan çıkarsa timeline takip eder. Panel boyu değişince FIT modundaysa yeniden sığar (ResizeObserver).
   Yazılar şimdilik sadece hafızada (kaydedilmiyor), export henüz yok.
+
+## Dosya yapısı
+- Ana süreç (Node): `main.js` (pencere + IPC), `preload.js` (köprü, window.pixelEdit), `exporter.js` (FFmpeg export), `media-analysis.js` (kareler + ses dalgası).
+- Arayüz: `index.html`, `style.css`, `js/` klasörü. js/ dosyaları klasik script, hepsi AYNI global alanı paylaşır; sırası index.html'de:
+  juice → helpers → theme → state → history → media → audio → player → timeline → text → effects → text-ui → export → project → start-screen → menus → layout → app.
+  `js/app.js` en sonda (init'i çağırır). Yüklenirken hemen çalışan kod başka dosyadaki bir şeye ihtiyaç duyuyorsa o dosya önce yüklenmeli
+  (fonksiyonların içindeki çağrılar sorun değil). Yeni kodu konusuna uygun dosyaya koy; yeni dosya eklersen index.html'e doğru sıraya ekle.
+
+## Testler (ÖNEMLİ)
+- `npm test` uygulamayı gerçekten açıp tests/specs/*.test.js'i çalıştırır (~45 sn), sonunda ✅/❌ özeti. Belirli testler: `npm test -- media export`.
+- Her değişiklikten SONRA ve commit'ten ÖNCE `npm test` çalıştır; hepsi geçmeden commit atma. Yeni özellik = yeni/güncellenmiş test.
+- tests/run.js: test videolarını FFmpeg ile üretir (tests/.fixtures, git'e girmez), sahte kaydet/aç pencereleri (dialogs.saveQueue/openQueue),
+  ayrı userData (gerçek ayarlara dokunmaz), setBackgroundThrottling(false). Yardımcılar: js, importFixture, key, drag, waitFor,
+  frameColor / countPixels / audioLevel / audioFreq / probe (export edilen videoyu ölçmek için).
+- Specs: 01-basics, 02-media, 03-edit, 04-text, 05-audio, 06-project, 07-export, 08-juice.
 
 ## Sıradaki işler
 1. Kullanıcının efekt / animasyon / ses geri bildirimi (beğenmediklerini çıkar / ayarla).

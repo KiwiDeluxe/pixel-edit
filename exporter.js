@@ -132,6 +132,9 @@ const exportVideo = async (job, onProgress) => {
     for (const source of job.sources) {
       probes.push(await probeSource(source.path));
     }
+    if (cancelled) {
+      return { ok: false, cancelled: true }; // videolar incelenirken iptal edildi
+    }
 
     // yazı katmanlarını geçici klasöre yaz
     const textInputs = [];
@@ -187,8 +190,8 @@ const exportVideo = async (job, onProgress) => {
 };
 
 const cancelExport = () => {
+  cancelled = true; // FFmpeg henüz başlamadıysa da başlamasın
   if (currentProcess) {
-    cancelled = true;
     currentProcess.kill('SIGKILL');
   }
 };

@@ -1,0 +1,236 @@
+// TEST ÇALIŞTIRICI: `npm test`
+// Uygulamayı gerçekten açar, test videolarını üretir, tests/specs/*.test.js dosyalarını sırayla çalıştırır.
+// Her test arayüzde gerçek kodu çağırır ve sonuçları kontrol eder (expect). Sonunda ✅ / ❌ özeti yazar.
+//
+// Sadece bazı testleri çalıştırmak için:  npm test -- media export
+const { app, BrowserWindow, dialog } = require('electron');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const ffmpegPath = require('ffmpeg-static');
+const WORK = fs.mkdtempSync(path.join(os.tmpdir(), 'pixel-edit-tests-'));
+const FIXTURES = path.join(__dirname, '.fixtures');
+
+// Testlerin gerçek kullanıcı ayarlarına (son projeler vb.) dokunmaması için ayrı klasör
+app.setPath('userData', path.join(WORK, 'userdata'));
+
+/* ---------- sahte pencereler (testte gerçek dosya penceresine tıklanamaz) ---------- */
+
+const dialogs = { saveQueue: [], openQueue: [], messageBoxAnswer: 0 };
+dialog.showSaveDialog = async () => ({ canceled: false, filePath: dialogs.saveQueue.shift() });
+dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dialogs.openQueue.shift()] });
+dialog.showMessageBoxSync = () => dialogs.messageBoxAnswer; // 0 = "kaydetmeden çık"
+
+/* ---------- test videoları ---------- */
+
+const ff = (args) => {
+  const result = spawnSync(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
+  if (result.status !== 0) throw new Error('ffmpeg failed: ' + result.stderr.toString());
+  return result.stdout;
+};
+
+const makeFixtures = () => {
+  fs.mkdirSync(FIXTURES, { recursive: true });
+  const make = (name, args) => {
+    const file = path.join(FIXTURES, name);
+    if (!fs.existsSync(file)) ff([...args, file]);
+    return file;
+  };
+  return {
+    // 16:9, 20 sn, 440 Hz ses, köşede zaman sayacı
+    A: make('a_testsrc_720p_20s.mp4', ['-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '20', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac']),
+    // 4:3, 8 sn, 880 Hz ses
+    B: make('b_bars_4x3_8s.mp4', ['-f', 'lavfi', '-i', 'smptebars=size=640x480:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=44100', '-t', '8', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac']),
+    // 16:9, 4 sn, düz yeşil, SESSİZ
+    C: make('c_green_noaudio_4s.mp4', ['-f', 'lavfi', '-i', 'color=c=0x22aa44:size=1280x720:rate=30', '-t', '4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p'])
+  };
+};
+
+/* ---------- çıktı videosunu ölçme yardımcıları ---------- */
+
+// t anındaki karede (x, y) pikselinin rengi [r, g, b]
+const frameColor = (file, t, x, y) => {
+  // yuv420p'de renk 2x2 bloklarda saklanır: 1x1 kesilemez, 2x2 kesip ilk pikseli al
+  const out = ff(['-ss', String(t), '-i', file, '-frames:v', '1', '-vf', `crop=2:2:${x}:${y}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+  return [...out.slice(0, 3)];
+};
+
+// Bir bölgede, verilen koşula uyan piksel sayısı (ör. "magenta olanlar")
+const countPixels = (file, t, x, y, w, h, test) => {
+  const out = ff(['-ss', String(t), '-i', file, '-frames:v', '1', '-vf', `crop=${w}:${h}:${x}:${y}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+  let count = 0;
+  for (let i = 0; i + 2 < out.length; i += 3) {
+    if (test(out[i], out[i + 1], out[i + 2])) count++;
+  }
+  return count;
+};
+
+// [start, start+dur] aralığının ortalama ses seviyesi (dB)
+const audioLevel = (file, start, dur) => {
+  const result = spawnSync(ffmpegPath, ['-hide_banner', '-ss', String(start), '-t', String(dur), '-i', file, '-vn', '-af', 'volumedetect', '-f', 'null', '-']);
+  const match = result.stderr.toString().match(/mean_volume: (-?[\d.]+) dB/);
+  return match ? parseFloat(match[1]) : null;
+};
+
+// start'tan itibaren yarım saniyedeki baskın frekans (sıfır geçişlerinden, Hz)
+const audioFreq = (file, start) => {
+  const raw = ff(['-ss', String(start), '-t', '0.5', '-i', file, '-vn', '-ac', '1', '-ar', '8000', '-f', 's16le', '-']);
+  let crossings = 0;
+  for (let i = 2; i < raw.length; i += 2) {
+    if ((raw.readInt16LE(i - 2) < 0) !== (raw.readInt16LE(i) < 0)) crossings++;
+  }
+  return Math.round(crossings / 2 / (raw.length / 2 / 8000));
+};
+
+// Videonun süresi ve akışları
+const probe = (file) => {
+  const result = spawnSync(ffmpegPath, ['-hide_banner', '-i', file]);
+  const log = result.stderr.toString();
+  const d = log.match(/Duration: (\d+):(\d+):([\d.]+)/);
+  const size = log.match(/Video: .*?(\d{2,5})x(\d{2,5})/);
+  return {
+    duration: d ? +d[1] * 3600 + +d[2] * 60 + +d[3] : 0,
+    width: size ? +size[1] : 0,
+    height: size ? +size[2] : 0,
+    hasAudio: /Audio:/.test(log)
+  };
+};
+
+/* ---------- test ortamı ---------- */
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const results = [];
+let current = '';
+
+const expect = (label, ok, detail = '') => {
+  results.push({ spec: current, label, ok: !!ok, detail });
+  const mark = ok ? '  ✅' : '  ❌';
+  console.log(`${mark} ${label}${detail !== '' ? `  (${detail})` : ''}`);
+};
+
+const makeEnv = (win, fixtures) => {
+  const wc = win.webContents;
+  const consoleErrors = [];
+  wc.on('console-message', (event) => {
+    if (event.level === 'error') consoleErrors.push(event.message);
+  });
+
+  const js = (code) => wc.executeJavaScript(code);
+
+  const env = {
+    js,
+    wait,
+    expect,
+    fixtures,
+    dialogs,
+    work: WORK,
+    frameColor,
+    countPixels,
+    audioLevel,
+    audioFreq,
+    probe,
+    consoleErrors,
+    // temiz bir sayfa: uygulamayı baştan yükle, alert/confirm'ü sahtele, başlangıç ekranını kapat
+    reload: async () => {
+      dialogs.messageBoxAnswer = 0;
+      // Önceki testin kaydedilmemiş değişiklikleri "kapatırken uyar" penceresini tetiklemesin
+      // (testte gerçek tıklama olmadığı için tarayıcı o pencereyi engelleyip konsola uyarı yazıyor)
+      await js("typeof markSaved === 'function' && markSaved(); true").catch(() => {});
+      await win.loadFile(path.join(ROOT, 'index.html'));
+      await wait(600);
+      await js(`window.__alerts = []; window.__confirmAnswer = true;
+        window.alert = (m) => window.__alerts.push(m);
+        window.confirm = (m) => { window.__alerts.push(m); return window.__confirmAnswer; };
+        hideStartScreen(); true`);
+    },
+    // test videosunu içe aktar (dosya seçme penceresi yerine doğrudan)
+    importFixture: (key) =>
+      js(`importSource({ name: ${JSON.stringify(path.basename(fixtures[key]))}, path: ${JSON.stringify(fixtures[key])}, url: ${JSON.stringify('file://' + fixtures[key])} }).then((s) => s && s.id)`),
+    // gerçek klavye olayı
+    key: async (keyCode, modifiers = []) => {
+      wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
+      wc.sendInputEvent({ type: 'char', keyCode, modifiers });
+      wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
+      await wait(150);
+    },
+    // gerçek fare sürüklemesi (ekran koordinatları)
+    drag: async (x, y, dx, dy) => {
+      wc.sendInputEvent({ type: 'mouseMove', x, y });
+      wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+      for (let i = 1; i <= 8; i++) {
+        wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x + (dx * i) / 8), y: Math.round(y + (dy * i) / 8), button: 'left' });
+        await wait(25);
+      }
+      wc.sendInputEvent({ type: 'mouseUp', x: Math.round(x + dx), y: Math.round(y + dy), button: 'left', clickCount: 1 });
+      await wait(150);
+    },
+    // bir video timeline'a eklenene ve analizi (kare + dalga) bitene kadar bekle
+    waitFor: async (code, timeout = 8000) => {
+      const start = Date.now();
+      while (Date.now() - start < timeout) {
+        if (await js(code)) return true;
+        await wait(100);
+      }
+      return false;
+    }
+  };
+  return env;
+};
+
+/* ---------- çalıştır ---------- */
+
+require(path.join(ROOT, 'main.js'));
+
+app.whenReady().then(async () => {
+  let exitCode = 0;
+  try {
+    console.log('Preparing test videos...');
+    const fixtures = makeFixtures();
+    await wait(800);
+    const win = BrowserWindow.getAllWindows()[0];
+    // pencere arka planda kalsa bile animasyon/oynatma yavaşlamasın (testler kararlı olsun)
+    win.webContents.setBackgroundThrottling(false);
+    const env = makeEnv(win, fixtures);
+
+    const only = process.argv.slice(2).filter((arg) => !arg.startsWith('-') && !arg.endsWith('run.js') && arg !== '.');
+    const specs = fs.readdirSync(path.join(__dirname, 'specs'))
+      .filter((file) => file.endsWith('.test.js'))
+      .filter((file) => !only.length || only.some((name) => file.includes(name)))
+      .sort();
+
+    for (const file of specs) {
+      const spec = require(path.join(__dirname, 'specs', file));
+      current = spec.name || file;
+      console.log(`\n▶ ${current}`);
+      const errorsBefore = env.consoleErrors.length;
+      try {
+        await env.reload();
+        await Promise.race([
+          spec.run(env),
+          wait(120000).then(() => {
+            throw new Error('timeout (120s)');
+          })
+        ]);
+      } catch (error) {
+        expect('spec finished without crashing', false, error.message);
+      }
+      const newErrors = env.consoleErrors.slice(errorsBefore);
+      expect('no errors in the app console', newErrors.length === 0, newErrors.slice(0, 2).join(' | '));
+    }
+
+    const failed = results.filter((r) => !r.ok);
+    console.log(`\n${'='.repeat(50)}`);
+    console.log(`${results.length - failed.length} passed, ${failed.length} failed`);
+    failed.forEach((r) => console.log(`  ❌ [${r.spec}] ${r.label}  ${r.detail}`));
+    exitCode = failed.length ? 1 : 0;
+  } catch (error) {
+    console.error('Test runner crashed:', error);
+    exitCode = 2;
+  }
+  fs.rmSync(WORK, { recursive: true, force: true });
+  app.exit(exitCode);
+});

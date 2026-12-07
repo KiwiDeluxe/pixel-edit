@@ -3,3 +3,6 @@ node_modules/
 
 # macOS'un klasörlere koyduğu gereksiz dosya
 .DS_Store
+
+# testlerin ürettiği videolar (npm test her seferinde gerekirse yeniden üretir)
+tests/.fixtures/
