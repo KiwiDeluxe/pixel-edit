@@ -138,10 +138,21 @@ const runWorker = (options, outPath, onProgress) =>
   });
 
 // Ham sesi (32-bit float) WAV'a çevir; perde ayarı varsa rubberband ile (konuşma hızı değişmeden, formant korunarak)
-const toWav = (rawPath, sampleRate, pitch, outPath) =>
+/*
+  SMILE (0-1): "gülümseyerek konuşma". Gülümseyince ağız yanlara açılır, ses yolu kısalır: sesin tınısı (formantlar)
+  ve perdesi birlikte ~%9'a kadar yükselir, ses daha parlak duyulur. Burada aynısı yapılır: rubberband formantlarla
+  birlikte kaydırır (formant=shifted), highshelf tizleri açar, limiter tepe noktaları korur.
+*/
+const smileFilters = (smile) =>
+  smile > 0
+    ? [`rubberband=pitch=${(1 + 0.09 * smile).toFixed(4)}:formant=shifted`, `highshelf=f=2800:g=${(4 * smile).toFixed(1)}`, 'alimiter=limit=0.9:level=false']
+    : [];
+
+const toWav = (rawPath, sampleRate, pitch, smile, outPath) =>
   new Promise((resolve) => {
     const filters = [];
     if (pitch) filters.push(`rubberband=pitch=${Math.pow(2, pitch / 12).toFixed(5)}:formant=preserved`);
+    filters.push(...smileFilters(smile));
     const args = ['-hide_banner', '-y', '-f', 'f32le', '-ar', String(sampleRate), '-ac', '1', '-i', rawPath];
     if (filters.length) args.push('-af', filters.join(','));
     args.push('-c:a', 'pcm_s16le', outPath);
@@ -187,7 +198,7 @@ const speak = async (options, onProgress) => {
       // Kokoro sesi seçiliyken Türkçe satır Supertonic'in Türkçe sesiyle okunur: onun perdesi kullanılır
       const fallback = isKokoroVoice(options.voice) && result.lang !== 'en' && options.trVoice;
       const pitch = fallback ? options.trVoice.pitch || 0 : options.pitch || 0;
-      const wav = await toWav(rawPath, result.sampleRate, pitch, outPath);
+      const wav = await toWav(rawPath, result.sampleRate, pitch, options.smile || 0, outPath);
       if (!wav.ok) return { error: wav.error || 'Could not save the voice.' };
       return { ok: true, path: outPath, duration: result.length / result.sampleRate, lang: result.lang };
     } finally {

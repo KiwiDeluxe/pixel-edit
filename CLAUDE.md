@@ -143,6 +143,8 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   (yazı düzeltme + fonetik kokoro-js'ten uyarlandı; ses rengi = voice .bin'den cümle uzunluğuna göre satır). Hızlı (~gerçek zamanlı), Whisper ile %0 hata.
   Kokoro sesi (af_/bf_/am_/bm_) seçiliyken Türkçe satırlar otomatik Supertonic'le okunur (`trVoice`, varsayılan HYPE). `voice-text.js` = ortak dil tespiti.
   Varsayılan hazır ayar CHEERFUL = af_heart + %50 af_bella. Fit: Kokoro'da süre hızla düzgün değişmiyor (1.3x->1.4x duraklama atlanıyor), ikiye bölerek sığan en yavaş hız aranır.
+  SMILE (0-100, kullanıcı "gülümseyerek konuşan kadın sesi" istedi): voice.js `smileFilters` = rubberband pitch 1+0.09*s formant=shifted
+  (gülümseyince formantlar+perde yükselir) + highshelf 2800 Hz +4*s dB + alimiter. CHEERFUL %60, HYPE %40. Küçük Whisper tiz Türkçeyi zor anlıyor (büyük model %0).
   Elenenler: Chatterbox multilingual (Türkçesi kötü, neşesiz, ~10x yavaş, 1.5 GB) — kullanıcı dinleyip reddetti.
   8-BIT: ses kliplerinde crush/crushBits/crushRate (Hz)/crushMix (`CRUSH_DEFAULTS`, `CRUSH_PRESETS`); önizlemede AudioWorklet (`js/crusher-worklet.js`,
   zincir audio -> crusher -> gain), export'ta `exporter.js` `crushSamples` (AYNI hesap; klip önce f32'ye çıkarılıp işlenir, ayrı girdi olur).

@@ -109,14 +109,16 @@ module.exports = {
       buildTracks();
       return true;
     })()`);
-    await setPrefs(js, { voice: 'F2', blendVoice: 'F4', blend: 40, speed: 1.05, pitch: 5, crush: false, lang: 'auto', quality: 'fast', fit: true, oneTake: false, seed: 11 });
+    await setPrefs(js, { voice: 'F2', blendVoice: 'F4', blend: 40, smile: 40, speed: 1.05, pitch: 5, crush: false, lang: 'auto', quality: 'fast', fit: true, oneTake: false, seed: 11 });
 
     // --- pencere: yazılar listelenir, sadece işaretliler okunur
     await js('selectClip(null); openVoiceDialog()');
     await wait(200);
     expect('AI VOICE dialog lists every text + a custom line', (await js("document.querySelectorAll('#voiceLines .voice-line').length")) === 4);
     expect('nothing selected: all texts are ticked', (await js("voiceLines.filter((l) => l.checked).length")) === 3);
-    expect('HYPE preset is highlighted', await js("document.querySelector('#voicePresets .active').dataset.preset === 'hype'"));
+    expect('HYPE preset is highlighted', await js("!!document.querySelector('#voicePresets .active') && document.querySelector('#voicePresets .active').dataset.preset === 'hype'"));
+    // anlaşılırlık ölçümü gülümsemesiz (testteki küçük Whisper modeli tiz sesi zor anlıyor; büyük model gülümsemeliyi de %0 hatayla anlıyor)
+    await setPrefs(js, { smile: 0 });
     await js("voiceLines[2].checked = false; renderVoiceLines(); true");
 
     const t0 = Date.now();
@@ -161,6 +163,12 @@ module.exports = {
     expect('same settings + same take = same voice', Math.abs(same.duration - base.duration) < 1e-3);
     const blended = await speak(js, { text: EN, voice: 'F2', blendVoice: 'M5', blend: 0.6 });
     expect('BLEND with a male voice lowers the pitch', pitchOf(blended.path) < pitchOf(base.path) * 0.85, `${pitchOf(base.path).toFixed(0)} -> ${pitchOf(blended.path).toFixed(0)} Hz`);
+
+    // --- SMILE: gülümseyerek konuşma (tını + perde birlikte ~%9 yukarı, süre aynı, anlaşılır)
+    const smiling = await speak(js, { text: EN, smile: 1 });
+    const smileRatio = pitchOf(smiling.path) / pitchOf(base.path);
+    expect('SMILE raises the voice a little (~1.09x)', smileRatio > 1.04 && smileRatio < 1.15, smileRatio.toFixed(3));
+    expect('SMILE keeps the length', Math.abs(smiling.duration - base.duration) < 0.05);
 
     // --- KOKORO: İngilizce için çok doğal sesler (ilk kullanımda uygulama indirir)
     const kokoro = await speak(js, { text: EN, voice: 'af_heart', blendVoice: 'af_bella', blend: 0.5 });

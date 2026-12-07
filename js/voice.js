@@ -33,14 +33,14 @@ const TR_VOICES = {
 };
 
 // Hazır ayarlar.
-// CHEERFUL: neşeli, doğal genç kadın sesi (Kokoro HEART + BELLA karışımı); Türkçe satırlar HYPE ile.
+// CHEERFUL: neşeli, doğal genç kadın sesi (Kokoro HEART + BELLA karışımı) + %60 SMILE (gülümseyerek konuşma); Türkçe satırlar HYPE ile.
 // HYPE: kullanıcının referansı gibi enerjik, tiz, hızlı (Supertonic F2 + F4, +5 yarım ton -> ~280 Hz), Türkçe de okur.
 const VOICE_PRESETS = {
-  cheerful: { label: 'CHEERFUL', voice: 'af_heart', blendVoice: 'af_bella', blend: 50, speed: 1.05, pitch: 0, crush: false, trVoice: 'hype' },
-  hype: { label: 'HYPE', voice: 'F2', blendVoice: 'F4', blend: 40, speed: 1.05, pitch: 5, crush: false },
-  narrator: { label: 'NARRATOR', voice: 'am_michael', blendVoice: '', blend: 0, speed: 0.95, pitch: 0, crush: false, trVoice: 'M4' },
-  chipmunk: { label: 'CHIPMUNK', voice: 'F4', blendVoice: '', blend: 0, speed: 1.1, pitch: 9, crush: false },
-  robot: { label: '8-BIT BOT', voice: 'M3', blendVoice: '', blend: 0, speed: 1, pitch: -2, crush: true }
+  cheerful: { label: 'CHEERFUL', voice: 'af_heart', blendVoice: 'af_bella', blend: 50, smile: 60, speed: 1.08, pitch: 0, crush: false, trVoice: 'hype' },
+  hype: { label: 'HYPE', voice: 'F2', blendVoice: 'F4', blend: 40, smile: 40, speed: 1.05, pitch: 5, crush: false },
+  narrator: { label: 'NARRATOR', voice: 'am_michael', blendVoice: '', blend: 0, smile: 0, speed: 0.95, pitch: 0, crush: false, trVoice: 'M4' },
+  chipmunk: { label: 'CHIPMUNK', voice: 'F4', blendVoice: '', blend: 0, smile: 0, speed: 1.1, pitch: 9, crush: false },
+  robot: { label: '8-BIT BOT', voice: 'M3', blendVoice: '', blend: 0, smile: 0, speed: 1, pitch: -2, crush: true }
 };
 const VOICE_STEPS = { best: 10, fast: 5 }; // kalite = Supertonic'in kaç adımda "temizlediği"
 
@@ -70,6 +70,7 @@ const speakOptions = (text, prefs, fitTo) => ({
   blend: prefs.blend / 100,
   speed: prefs.speed,
   pitch: prefs.pitch,
+  smile: (prefs.smile || 0) / 100,
   steps: VOICE_STEPS[prefs.quality] || VOICE_STEPS.best,
   trVoice: TR_VOICES[prefs.trVoice] || TR_VOICES.hype,
   seed: prefs.seed || 1 + Math.floor(Math.random() * 1e9), // her üretim yeni bir "take"
@@ -354,6 +355,8 @@ const fillVoiceForm = () => {
   document.querySelector('#voiceBlend').value = voicePrefs.blend;
   document.querySelector('#voiceBlend').disabled = !voicePrefs.blendVoice;
   document.querySelector('#voiceBlendLabel').textContent = voicePrefs.blendVoice ? voicePrefs.blend + '%' : '-';
+  document.querySelector('#voiceSmile').value = voicePrefs.smile || 0;
+  document.querySelector('#voiceSmileLabel').textContent = (voicePrefs.smile || 0) + '%';
   document.querySelector('#voiceSpeed').value = voicePrefs.speed;
   document.querySelector('#voiceSpeedLabel').textContent = Number(voicePrefs.speed).toFixed(2) + 'x';
   document.querySelector('#voicePitch').value = voicePrefs.pitch;
@@ -482,6 +485,7 @@ const initVoice = () => {
   bind('#voiceBlendVoice', 'blendVoice', (el) => el.value, 'change');
   bind('#voiceTrVoice', 'trVoice', (el) => el.value, 'change');
   bind('#voiceBlend', 'blend', (el) => Number(el.value));
+  bind('#voiceSmile', 'smile', (el) => Number(el.value));
   bind('#voiceSpeed', 'speed', (el) => Number(el.value));
   bind('#voicePitch', 'pitch', (el) => Number(el.value));
   bind('#voiceFit', 'fit', (el) => el.checked, 'change');
