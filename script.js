@@ -111,7 +111,6 @@ const timeline = {
   playing: false,
   lastTick: 0,
   tool: 'select',   // 'select' ya da 'cut'
-  src: '',          // hangi video için kuruldu
   pps: 50,          // ZOOM: saniye başına kaç piksel (pixels per second)
   fit: true         // true ise timeline pencereye sığacak şekilde otomatik ayarlanır
 };
@@ -126,8 +125,15 @@ let nextId = 1;
 
 const MIN_CLIP_LEN = 0.2;
 
-const getVideo = () => document.querySelector('#videoPlayer');
-const getAudio = () => document.querySelector('#audioPlayer');
+// Proje çözünürlüğü (ilk eklenen videonun boyutu) ve video kaynakları
+const project = { width: 0, height: 0 };
+let sources = [];
+let nextSourceId = 1;
+const getSource = (id) => sources.find((src) => src.id === id) || null;
+const isReady = () => project.width > 0;
+
+// Yazı ve export hesapları için "video boyutu" = proje çözünürlüğü
+const getRes = () => ({ videoWidth: project.width, videoHeight: project.height });
 
 const findClip = (id) =>
   textClips.find((clip) => clip.id === id) || mediaClips.find((clip) => clip.id === id) || null;
@@ -240,85 +246,210 @@ const initHistory = () => {
   updateHistoryButtons();
 };
 
-/* ---------- MEDIA ---------- */
+/* ---------- MEDIA (video kaynakları) ---------- */
 
-const loadVideo = (url, name, item, filePath) => {
-  pause();
-  const video = getVideo();
-  video.src = url;
-  video.dataset.name = name;
-  video.dataset.path = filePath || ''; // export için diskteki yolu lazım
-  video.muted = true;
-  getAudio().src = url;
+/*
+  Her import edilen video bir "kaynak" (source). Timeline'daki klipler sourceId ile kaynağa bağlı.
+  Her kaynağın KENDİ video ve ses elemanı var: klipler arası geçişte video yeniden yüklenmesin, takılmasın.
+  Video elemanları önizleme çerçevesinin (#frame) içinde üst üste durur, sadece o an çalan görünür.
+*/
 
-  document.querySelectorAll('.media-item').forEach((el) => {
-    el.classList.remove('active');
-  });
-  item.classList.add('active');
+const formatDuration = (seconds) => formatTime(seconds || 0);
 
-  setStatus('LOADED: ' + name);
-};
-
-// Medya listesine bir video ekle (aynı dosya zaten listedeyse onu kullan) ve yükle
-const addMediaEntry = (url, name, filePath, load = true) => {
+// Medya listesinde bir kaynağın satırı
+const createMediaItem = (src) => {
   const mediaList = document.querySelector('#mediaList');
   const empty = mediaList.querySelector('.empty');
   if (empty) {
     empty.remove();
   }
 
-  let item = filePath
-    ? [...mediaList.querySelectorAll('.media-item')].find((el) => el.dataset.path === filePath)
-    : null;
+  const item = document.createElement('div');
+  item.classList.add('media-item');
+  item.draggable = true; // timeline'a sürüklenebilsin
+  item.dataset.sourceId = src.id;
+  item.title = 'Drag to the timeline, or click + to add it to the end';
+  item.innerHTML = `
+    <div class="media-thumb"></div>
+    <div class="media-text">
+      <div class="media-name"></div>
+      <div class="media-meta"></div>
+    </div>
+    <button class="btn btn-small media-add" title="Add to end of timeline">+</button>
+  `;
+  // dosya adı kullanıcıdan geliyor: HTML olarak yorumlanmasın
+  item.querySelector('.media-name').textContent = src.name;
+  item.querySelector('.media-meta').textContent = `${formatDuration(src.duration)}  ·  ${src.width}x${src.height}`;
 
-  if (!item) {
-    item = document.createElement('div');
-    item.classList.add('media-item');
-    item.dataset.path = filePath || '';
-    item.innerHTML = `
-      <div class="media-thumb"></div>
-      <div class="media-text">
-        <div class="media-name"></div>
-        <div class="media-meta">VIDEO</div>
-      </div>
-    `;
-    item.querySelector('.media-name').textContent = name;
+  item.addEventListener('dragstart', (e) => {
+    e.dataTransfer.setData('application/x-pixel-source', String(src.id));
+    e.dataTransfer.effectAllowed = 'copy';
+  });
+  item.querySelector('.media-add').addEventListener('click', (e) => {
+    e.stopPropagation();
+    appendSource(src);
+  });
 
-    item.addEventListener('click', () => {
-      if (item.classList.contains('active')) {
+  mediaList.appendChild(item);
+  src.item = item;
+  makeThumbnail(src);
+};
+
+// Videodan küçük bir kare yakalayıp medya listesinde göster
+const makeThumbnail = (src) => {
+  const probe = document.createElement('video');
+  probe.muted = true;
+  probe.preload = 'auto';
+  probe.src = src.url;
+  probe.addEventListener('loadeddata', () => {
+    probe.currentTime = Math.min(1, src.duration / 3);
+  }, { once: true });
+  probe.addEventListener('seeked', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 88;
+    canvas.height = 60;
+    const ctx = canvas.getContext('2d');
+    const scale = Math.max(canvas.width / probe.videoWidth, canvas.height / probe.videoHeight);
+    const w = probe.videoWidth * scale;
+    const h = probe.videoHeight * scale;
+    ctx.drawImage(probe, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+    src.item.querySelector('.media-thumb').style.backgroundImage = `url(${canvas.toDataURL('image/jpeg', 0.8)})`;
+    probe.removeAttribute('src'); // belleği boşalt
+    probe.load();
+  }, { once: true });
+};
+
+// Bir video dosyasını kaynak olarak yükle; süresi ve boyutu belli olunca biter (Promise)
+const loadSource = ({ id, name, path, url }) =>
+  new Promise((resolve, reject) => {
+    const video = document.createElement('video');
+    video.muted = true; // ses ayrı elemandan çalıyor
+    video.preload = 'auto';
+    video.src = url;
+
+    const audio = document.createElement('audio');
+    audio.preload = 'auto';
+    audio.src = url;
+
+    const src = { id, name, path, url, video, audio, duration: 0, width: 0, height: 0, item: null };
+
+    const finish = () => {
+      src.duration = video.duration;
+      src.width = video.videoWidth;
+      src.height = video.videoHeight;
+      document.querySelector('#frame').prepend(video);
+      document.querySelector('#frame').appendChild(audio);
+      resolve(src);
+    };
+
+    video.addEventListener('loadedmetadata', () => {
+      if (Number.isFinite(video.duration)) {
+        finish();
         return;
       }
-      // başka videoya geçmek timeline'ı sıfırlar: kaydedilmemiş iş varsa sor
-      if (isDirty() && !confirm('You have unsaved changes. Switch video and lose them?')) {
-        return;
+      // Bazı webm dosyalarında süre bilgisi yok (Infinity). Sona atlayınca tarayıcı süreyi hesaplıyor.
+      const onDuration = () => {
+        if (Number.isFinite(video.duration)) {
+          video.removeEventListener('durationchange', onDuration);
+          video.currentTime = 0;
+          finish();
+        }
+      };
+      video.addEventListener('durationchange', onDuration);
+      video.currentTime = 1e9;
+    }, { once: true });
+
+    video.addEventListener('error', () => reject(new Error(`Cannot load "${name}"`)), { once: true });
+  });
+
+// Proje çözünürlüğü: ilk eklenen videonun boyutu
+const setResolution = (width, height) => {
+  project.width = width;
+  project.height = height;
+  document.querySelector('#videoInfo').textContent = `${width}x${height}`;
+};
+
+// Bir track'te P noktasından itibaren "len" saniyelik yer aç:
+// P'nin üstünden geçen klibi böl, çakışma varsa P'den sonrakileri sağa kaydır
+const makeRoom = (type, point, len) => {
+  const eps = 1e-6;
+  const onTrack = () => mediaClips.filter((c) => c.type === type);
+  const straddling = onTrack().find((c) => c.start < point - eps && c.end > point + eps);
+  if (straddling) {
+    splitClip(straddling, point);
+  }
+  const overlaps = onTrack().some((c) => c.start < point + len - eps && c.end > point + eps);
+  if (overlaps) {
+    onTrack().forEach((c) => {
+      if (c.start >= point - eps) {
+        c.start += len;
+        c.end += len;
       }
-      loadVideo(url, name, item, filePath);
     });
-    mediaList.appendChild(item);
-  }
-
-  if (load) {
-    loadVideo(url, name, item, filePath);
   }
 };
 
-const addMediaItem = (file) => {
-  const url = URL.createObjectURL(file);
-  const filePath = window.pixelEdit ? window.pixelEdit.getFilePath(file) : '';
-  // yeni video timeline'ı sıfırlar: kaydedilmemiş iş varsa sor (hayır derse sadece listeye ekle)
-  const load = !isDirty() || confirm('You have unsaved changes. Load the new video and lose them?');
-  addMediaEntry(url, file.name, filePath, load);
+// Kaynağın tamamını timeline'da "point" anına yerleştir (video + ses klibi)
+const insertSourceAt = (src, point) => {
+  const len = src.duration;
+  record(() => {
+    ['video', 'audio'].forEach((type) => {
+      makeRoom(type, point, len);
+      mediaClips.push({ id: nextId++, type, sourceId: src.id, start: point, end: point + len, in: 0 });
+    });
+  });
+  buildTracks();
+  syncMedia(true);
+  setStatus(`ADDED: ${src.name}`);
 };
+
+// Timeline'ın sonuna ekle
+const appendSource = (src) => {
+  const ends = mediaClips.map((c) => c.end);
+  insertSourceAt(src, ends.length ? Math.max(...ends) : 0);
+};
+
+// Bir videoyu kaynak yap, listeye koy, timeline'ın sonuna ekle
+const importSource = async ({ name, path, url }) => {
+  setStatus(`LOADING: ${name}`);
+  try {
+    const src = await loadSource({ id: nextSourceId++, name, path, url });
+    sources.push(src);
+    if (!isReady()) {
+      setResolution(src.width, src.height); // ilk video projenin boyutunu belirler
+      startTimeline();
+    }
+    createMediaItem(src);
+    appendSource(src);
+    if (timeline.fit) {
+      fitZoom(); // yeni video eklenince hepsi görünsün
+    }
+    return src;
+  } catch (error) {
+    setStatus('IMPORT FAILED');
+    alert(error.message);
+    return null;
+  }
+};
+
+// Bilgisayardan seçilen dosya
+const importFile = (file) =>
+  importSource({
+    name: file.name,
+    path: window.pixelEdit ? window.pixelEdit.getFilePath(file) : '',
+    url: URL.createObjectURL(file)
+  });
 
 const initMedia = () => {
   const videoInput = document.querySelector('#videoInput');
+  videoInput.multiple = true; // birden fazla videoyu aynı anda seçebil
 
-  videoInput.addEventListener('change', () => {
-    const file = videoInput.files[0];
-    if (file) {
-      addMediaItem(file);
-    }
+  videoInput.addEventListener('change', async () => {
+    const files = [...videoInput.files];
     videoInput.value = '';
+    for (const file of files) {
+      await importFile(file); // sırayla, seçilen sırada sona eklensin
+    }
   });
 };
 
@@ -343,12 +474,19 @@ const syncElement = (el, clip, force) => {
   if (!timeline.playing && !el.paused) el.pause();
 };
 
+// O an çalması gereken kaynağın videosunu göster ve oynat, diğerlerini durdur
 const syncMedia = (force = false) => {
   const videoClip = clipAt('video', timeline.time);
-  // video klibi olmayan yerde ekran siyah kalsın
-  getVideo().style.visibility = videoClip ? 'visible' : 'hidden';
-  syncElement(getVideo(), videoClip, force);
-  syncElement(getAudio(), clipAt('audio', timeline.time), force);
+  const audioClip = clipAt('audio', timeline.time);
+
+  sources.forEach((src) => {
+    const showVideo = !!videoClip && videoClip.sourceId === src.id;
+    const playAudio = !!audioClip && audioClip.sourceId === src.id;
+    // video klibi olmayan yerde ekran siyah kalsın
+    src.video.style.visibility = showVideo ? 'visible' : 'hidden';
+    syncElement(src.video, showVideo ? videoClip : null, force);
+    syncElement(src.audio, playAudio ? audioClip : null, force);
+  });
 };
 
 const setTime = (t) => {
@@ -396,17 +534,17 @@ const updatePlayhead = () => {
 // Her karede çalışan döngü: saati ilerlet, playhead ve timecode'u güncelle
 const tick = (now) => {
   if (timeline.playing) {
-    const video = getVideo();
-    const audio = getAudio();
     const videoClip = clipAt('video', timeline.time);
     const audioClip = clipAt('audio', timeline.time);
-    const isRunning = (el) => !el.paused && !el.seeking && el.readyState >= 3;
+    const videoEl = videoClip && getSource(videoClip.sourceId).video;
+    const audioEl = audioClip && getSource(audioClip.sourceId).audio;
+    const isRunning = (el) => el && !el.paused && !el.seeking && el.readyState >= 3;
 
     // Video oynuyorsa saati videodan oku (en akıcısı), yoksa sesten, o da yoksa gerçek zamandan say
-    if (videoClip && isRunning(video)) {
-      timeline.time = videoClip.start + (video.currentTime - videoClip.in);
-    } else if (audioClip && isRunning(audio)) {
-      timeline.time = audioClip.start + (audio.currentTime - audioClip.in);
+    if (isRunning(videoEl)) {
+      timeline.time = videoClip.start + (videoEl.currentTime - videoClip.in);
+    } else if (isRunning(audioEl)) {
+      timeline.time = audioClip.start + (audioEl.currentTime - audioClip.in);
     } else {
       timeline.time += (now - timeline.lastTick) / 1000;
     }
@@ -424,86 +562,46 @@ const tick = (now) => {
   requestAnimationFrame(tick);
 };
 
-// Yeni video yüklenince timeline'ı kur: tam boy bir video + bir ses klibi.
-// Bir proje açılıyorsa (pendingProject) onun kliplerini ve görünümünü kullan.
-const setupTimeline = () => {
-  const video = getVideo();
-  timeline.src = video.currentSrc;
+// İlk video gelince (ya da proje açılınca) timeline'ı hazırla
+const startTimeline = () => {
   timeline.time = 0;
   selectedId = null;
-
-  const project = pendingProject;
-  pendingProject = null;
-
-  if (project) {
-    mediaClips = project.mediaClips;
-    textClips = project.textClips.map((clip) => ({ ...clip, sprite: null }));
-    const ids = [...mediaClips, ...textClips].map((clip) => clip.id);
-    nextId = Math.max(nextId, project.nextId || 0, ...ids.map((id) => id + 1));
-    projectPath = project.filePath;
-    // projedeki fontlar yüklenince yazıları yeniden çiz
-    textClips.forEach((clip) => {
-      document.fonts.load(`${clip.weight} 20px "${clip.font}"`).then(() => {
-        clip.sprite = null;
-      });
-    });
-  } else {
-    mediaClips = [
-      { id: nextId++, type: 'video', start: 0, end: video.duration, in: 0 },
-      { id: nextId++, type: 'audio', start: 0, end: video.duration, in: 0 }
-    ];
-    // eski yazılar yeni videonun dışına taşmasın
-    textClips = textClips.filter((clip) => clip.start < video.duration - MIN_CLIP_LEN);
-    textClips.forEach((clip) => {
-      clip.end = Math.min(clip.end, video.duration);
-    });
-    projectPath = ''; // yeni video = yeni (isimsiz) proje
-  }
-  clearHistory(); // eski videonun geçmişi yeni videoda anlamsız
-
+  clearHistory();
   updateDuration();
   fitZoom();
-  if (project && project.view && !project.view.fit) {
-    timeline.fit = false;
-    setZoom(project.view.pps);
-  }
-  if (project && project.view) {
-    timeline.time = Math.min(project.view.time || 0, timeline.duration);
-    // playhead görünsün diye timeline'ı ona kaydır
-    document.querySelector('#trackArea').scrollLeft = Math.max(0, timeline.time * timeline.pps - 40);
-  }
   fillInspector();
-  syncMedia(true);
-  markSaved(); // şu anki hal "kaydedilmiş" sayılır
-  if (project) {
-    setStatus('OPENED: ' + projectPath.split('/').pop());
-  }
+};
+
+// Her şeyi sıfırla: boş, isimsiz proje
+const clearProject = () => {
+  pause();
+  sources.forEach((src) => {
+    src.video.remove();
+    src.audio.remove();
+    URL.revokeObjectURL(src.url);
+  });
+  sources = [];
+  mediaClips = [];
+  textClips = [];
+  selectedId = null;
+  project.width = 0;
+  project.height = 0;
+  projectPath = '';
+  timeline.time = 0;
+  timeline.duration = 0;
+  document.querySelector('#videoInfo').textContent = 'NO VIDEO';
+  document.querySelector('#mediaList').innerHTML =
+    '<p class="empty">No media yet.<br>Click + IMPORT to add videos.</p>';
+  clearHistory();
+  buildTracks();
+  fillInspector();
+  markSaved();
 };
 
 const initPlayer = () => {
-  const video = getVideo();
-
   document.querySelector('#playBtn').addEventListener('click', togglePlay);
   document.querySelector('#backBtn').addEventListener('click', () => setTime(timeline.time - 5));
   document.querySelector('#forwardBtn').addEventListener('click', () => setTime(timeline.time + 5));
-
-  const onDuration = () => {
-    if (video.currentSrc === timeline.src) {
-      return;
-    }
-    // Bazı webm dosyalarında süre bilgisi yok (Infinity). Sona atlayınca tarayıcı süreyi hesaplıyor.
-    if (!Number.isFinite(video.duration)) {
-      video.currentTime = 1e9;
-      return;
-    }
-    setupTimeline();
-  };
-
-  video.addEventListener('loadedmetadata', () => {
-    document.querySelector('#videoInfo').textContent = video.videoWidth + 'x' + video.videoHeight;
-    onDuration();
-  });
-  video.addEventListener('durationchange', onDuration);
 
   document.addEventListener('keydown', (e) => {
     if (isTyping(e.target) || isModalOpen()) {
@@ -586,7 +684,8 @@ const buildMediaTrack = (type) => {
   mediaClips
     .filter((clip) => clip.type === type)
     .forEach((clip) => {
-      const label = type === 'video' ? getVideo().dataset.name : 'AUDIO';
+      const name = (getSource(clip.sourceId) || {}).name || '?';
+      const label = type === 'video' ? name : 'AUDIO · ' + name;
       track.appendChild(makeClipEl(clip, label, type === 'audio' ? 'clip-audio' : null));
     });
 };
@@ -623,7 +722,11 @@ const buildTextTrack = () => {
 };
 
 const buildTracks = () => {
-  if (!timeline.src) {
+  if (!isReady()) {
+    // proje yok: timeline'ı boşalt
+    ['#textTrack', '#videoTrack', '#audioTrack', '#ruler'].forEach((sel) => {
+      document.querySelector(sel).innerHTML = '';
+    });
     return;
   }
   updateDuration();
@@ -786,7 +889,7 @@ const onClipMouseDown = (e, clip) => {
   if (e.target.classList.contains('clip-handle-right')) mode = 'right';
 
   const isMedia = clip.type !== 'text';
-  const sourceDuration = getVideo().duration;
+  const sourceDuration = isMedia ? getSource(clip.sourceId).duration : 0;
 
   // Kısaltıp uzatırken video/ses klipleri komşusunun içine giremez
   let minStart = 0;
@@ -909,7 +1012,7 @@ const initTimeline = () => {
 
   // Trackpad'de iki parmakla sıkıştırma (pinch) ya da Cmd + tekerlek: mouse'un olduğu yere zoom
   trackArea.addEventListener('wheel', (e) => {
-    if (!(e.ctrlKey || e.metaKey) || !timeline.src) {
+    if (!(e.ctrlKey || e.metaKey) || !isReady()) {
       return;
     }
     e.preventDefault();
@@ -921,7 +1024,7 @@ const initTimeline = () => {
   let lastWidth = 0;
   new ResizeObserver(() => {
     requestAnimationFrame(() => {
-      if (!timeline.src || trackArea.clientWidth === lastWidth) return;
+      if (!isReady() || trackArea.clientWidth === lastWidth) return;
       lastWidth = trackArea.clientWidth;
       if (timeline.fit) fitZoom();
       else buildTracks();
@@ -931,7 +1034,7 @@ const initTimeline = () => {
   // Boş yere bas-sürükle: playhead'i gezdir (scrub)
   trackArea.addEventListener('mousedown', (e) => {
     // alttaki kaydırma çubuğuna basıldıysa scrub yapma
-    if (!timeline.src || e.clientY > trackArea.getBoundingClientRect().top + trackArea.clientHeight) {
+    if (!isReady() || e.clientY > trackArea.getBoundingClientRect().top + trackArea.clientHeight) {
       return;
     }
     const seek = (clientX) => setTime(xToTime(clientX));
@@ -949,6 +1052,46 @@ const initTimeline = () => {
 
   document.querySelectorAll('.tool').forEach((btn) => {
     btn.addEventListener('click', () => setTool(btn.dataset.tool));
+  });
+
+  // MEDYA PANELİNDEN SÜRÜKLE-BIRAK:
+  // bir video klibinin üstüne bırakırsan önüne/arkasına girer, boşluğa bırakırsan tam oraya yerleşir
+  const MEDIA_TYPE = 'application/x-pixel-source';
+  const dropPoint = (clientX) => {
+    const t = Math.max(0, xToTime(clientX));
+    const under = mediaClips.find((c) => c.type === 'video' && t >= c.start && t < c.end);
+    if (!under) {
+      return t;
+    }
+    return t < (under.start + under.end) / 2 ? under.start : under.end;
+  };
+  const clearDrop = () => {
+    trackArea.classList.remove('drop-hover');
+    showInsertMarker(document.querySelector('#videoTrack'), null);
+  };
+
+  trackArea.addEventListener('dragover', (e) => {
+    if (!isReady() || !e.dataTransfer.types.includes(MEDIA_TYPE)) {
+      return;
+    }
+    e.preventDefault(); // bırakmaya izin ver
+    e.dataTransfer.dropEffect = 'copy';
+    trackArea.classList.add('drop-hover');
+    showInsertMarker(document.querySelector('#videoTrack'), { time: dropPoint(e.clientX) });
+  });
+  trackArea.addEventListener('dragleave', (e) => {
+    if (!trackArea.contains(e.relatedTarget)) clearDrop();
+  });
+  trackArea.addEventListener('drop', (e) => {
+    const id = Number(e.dataTransfer.getData(MEDIA_TYPE));
+    clearDrop();
+    const src = getSource(id);
+    if (!src) {
+      return;
+    }
+    e.preventDefault();
+    insertSourceAt(src, dropPoint(e.clientX));
+    if (timeline.fit) fitZoom();
   });
 
   document.addEventListener('keydown', (e) => {
@@ -1078,29 +1221,30 @@ const getActiveClips = () => {
   return textClips.filter((clip) => t >= clip.start && t < clip.end);
 };
 
-// Canvas'ı videonun ekranda göründüğü alanın tam üstüne yerleştir
+// Proje çerçevesini (#frame) önizleme alanına en-boy oranını koruyarak sığdır.
+// Videolar ve yazı katmanı (#overlay) bu çerçevenin içinde.
 const layoutOverlay = () => {
-  const video = getVideo();
+  const stage = document.querySelector('#stage');
+  const frame = document.querySelector('#frame');
   const overlay = document.querySelector('#overlay');
-  if (!video.videoWidth || !timeline.duration) {
+  if (!isReady()) {
     overlay.hidden = true;
     return false;
   }
   overlay.hidden = false;
 
-  // video, kutusunun içine en-boy oranını koruyarak sığıyor (object-fit: contain)
-  const scale = Math.min(video.clientWidth / video.videoWidth, video.clientHeight / video.videoHeight);
-  const w = video.videoWidth * scale;
-  const h = video.videoHeight * scale;
-  overlay.style.width = w + 'px';
-  overlay.style.height = h + 'px';
-  overlay.style.left = video.offsetLeft + (video.clientWidth - w) / 2 + 'px';
-  overlay.style.top = video.offsetTop + (video.clientHeight - h) / 2 + 'px';
+  const scale = Math.min(stage.clientWidth / project.width, stage.clientHeight / project.height);
+  const w = project.width * scale;
+  const h = project.height * scale;
+  frame.style.width = w + 'px';
+  frame.style.height = h + 'px';
+  frame.style.left = (stage.clientWidth - w) / 2 + 'px';
+  frame.style.top = (stage.clientHeight - h) / 2 + 'px';
 
-  // canvas'ın iç çözünürlüğü = videonun gerçek çözünürlüğü
-  if (overlay.width !== video.videoWidth || overlay.height !== video.videoHeight) {
-    overlay.width = video.videoWidth;
-    overlay.height = video.videoHeight;
+  // canvas'ın iç çözünürlüğü = proje çözünürlüğü
+  if (overlay.width !== project.width || overlay.height !== project.height) {
+    overlay.width = project.width;
+    overlay.height = project.height;
   }
   return true;
 };
@@ -1115,7 +1259,7 @@ const HANDLE_SIZE = 10; // köşe tutamaçları (ekran pikseli)
 
 // Seçili yazının çerçevesi ve 4 köşe tutamacının yeri (video pikseli)
 const getFrame = (clip) => {
-  const box = getTextBox(clip, getVideo());
+  const box = getTextBox(clip, getRes());
   const pad = 4 * getPxRatio();
   const frame = { x: box.x - pad, y: box.y - pad, w: box.w + pad * 2, h: box.h + pad * 2 };
   frame.corners = {
@@ -1129,7 +1273,7 @@ const getFrame = (clip) => {
 
 const drawOverlay = () => {
   if (layoutOverlay()) {
-    const video = getVideo();
+    const video = getRes();
     const overlay = document.querySelector('#overlay');
     const ctx = overlay.getContext('2d');
     ctx.clearRect(0, 0, overlay.width, overlay.height);
@@ -1200,8 +1344,8 @@ const fillInspector = () => {
 };
 
 const addText = () => {
-  const video = getVideo();
-  if (!timeline.src) {
+  const video = getRes();
+  if (!isReady()) {
     setStatus('IMPORT A VIDEO FIRST');
     return;
   }
@@ -1298,7 +1442,7 @@ const hitTestOverlay = (mx, my) => {
 
   // en üstteki (en son eklenen) yazıdan başlayarak tıklanan yazıyı bul
   const clip = getActiveClips().reverse().find((c) => {
-    const box = getTextBox(c, getVideo());
+    const box = getTextBox(c, getRes());
     return mx >= box.x && mx <= box.x + box.w && my >= box.y && my <= box.y + box.h;
   });
   return clip ? { clip, corner: null } : null;
@@ -1311,7 +1455,7 @@ const initOverlayDrag = () => {
 
   // ekran koordinatını video pikseline çevir
   const toVideo = (e) => {
-    const video = getVideo();
+    const video = getRes();
     const rect = overlay.getBoundingClientRect();
     return [
       ((e.clientX - rect.left) / rect.width) * video.videoWidth,
@@ -1327,7 +1471,7 @@ const initOverlayDrag = () => {
   });
 
   overlay.addEventListener('mousedown', (e) => {
-    const video = getVideo();
+    const video = getRes();
     const [mx, my] = toVideo(e);
     const hit = hitTestOverlay(mx, my);
 
@@ -1428,7 +1572,7 @@ const initText = () => {
 
 // Bir yazıyı videoyla aynı boyutta şeffaf bir PNG'ye çiz (önizlemedekiyle birebir aynı)
 const renderTextPng = async (clip) => {
-  const video = getVideo();
+  const video = getRes();
   const canvas = document.createElement('canvas');
   canvas.width = video.videoWidth;
   canvas.height = video.videoHeight;
@@ -1455,7 +1599,7 @@ let exportRunning = false; // geç gelen ilerleme mesajları "DONE!" yazısını
 
 // Asıl export: timeline'ı bir "iş" paketine çevirip ana sürece (FFmpeg'e) yolla
 const runExport = async (outPath) => {
-  const video = getVideo();
+  const video = getRes();
   pause();
   document.querySelector('#exportReveal').hidden = true;
   showExportState({ title: 'PREPARING...', progress: 0, detail: outPath, done: false });
@@ -1463,14 +1607,17 @@ const runExport = async (outPath) => {
   // fontlar yüklü olsun ki yazılar doğru çizilsin
   await document.fonts.ready;
   const byTime = (a, b) => a.start - b.start;
+  // sadece timeline'da kullanılan videolar FFmpeg'e girdi olarak verilir
+  const used = new Set(mediaClips.map((c) => c.sourceId));
+  const pick = ({ sourceId, start, end, in: inPoint }) => ({ sourceId, start, end, in: inPoint });
   const job = {
-    sourcePath: video.dataset.path,
+    sources: sources.filter((src) => used.has(src.id)).map(({ id, path }) => ({ id, path })),
     outPath,
-    width: video.videoWidth,
-    height: video.videoHeight,
+    width: project.width,
+    height: project.height,
     duration: timeline.duration,
-    videoClips: mediaClips.filter((c) => c.type === 'video').sort(byTime).map(({ start, end, in: inPoint }) => ({ start, end, in: inPoint })),
-    audioClips: mediaClips.filter((c) => c.type === 'audio').sort(byTime).map(({ start, end, in: inPoint }) => ({ start, end, in: inPoint })),
+    videoClips: mediaClips.filter((c) => c.type === 'video').sort(byTime).map(pick),
+    audioClips: mediaClips.filter((c) => c.type === 'audio').sort(byTime).map(pick),
     texts: await Promise.all(
       textClips.map(async (clip) => ({ start: clip.start, end: clip.end, png: await renderTextPng(clip) }))
     )
@@ -1498,16 +1645,15 @@ const runExport = async (outPath) => {
 };
 
 const startExport = async () => {
-  const video = getVideo();
   if (!timeline.duration) {
     setStatus('IMPORT A VIDEO FIRST');
     return;
   }
-  if (!video.dataset.path) {
-    setStatus('CANNOT FIND THE SOURCE FILE ON DISK');
+  if (sources.some((src) => !src.path)) {
+    setStatus('CANNOT FIND A SOURCE FILE ON DISK');
     return;
   }
-  const baseName = video.dataset.name.replace(/\.[^.]+$/, '');
+  const baseName = projectPath ? getProjectName() : sources[0].name.replace(/\.[^.]+$/, '');
   const outPath = await window.pixelEdit.chooseExportPath(baseName + '_pixel.mp4');
   if (outPath) {
     runExport(outPath);
@@ -1539,13 +1685,12 @@ const initExport = () => {
   Proje dosyası (.pxe) aslında bir JSON: hangi video, klipler, yazılar ve zoom.
   Video dosyasının KENDİSİ projeye girmiyor, sadece yolu (path) kaydediliyor.
 */
-const PROJECT_VERSION = 1;
+const PROJECT_VERSION = 2; // 2: birden fazla video kaynağı
 let projectPath = '';      // kayıtlı .pxe dosyası ('' = isimsiz proje)
 let savedKey = '';         // en son kaydedilen halin fotoğrafı
-let pendingProject = null; // açılan proje; video yüklenince setupTimeline uygular
 
 // Son kayıttan beri bir şey değişti mi? (undo ile kayıtlı hale dönersen yıldız kaybolur)
-const isDirty = () => !!timeline.src && takeSnapshot().key !== savedKey;
+const isDirty = () => !!isReady() && takeSnapshot().key !== savedKey;
 
 const getProjectName = () =>
   projectPath ? projectPath.split('/').pop().replace(/\.pxe$/, '') : 'untitled_project';
@@ -1563,13 +1708,13 @@ const markSaved = () => {
 };
 
 const buildProjectData = () => {
-  const video = getVideo();
   const clips = JSON.parse(takeSnapshot().key);
   return {
     app: 'pixel-edit',
     version: PROJECT_VERSION,
     savedAt: new Date().toISOString(),
-    source: { name: video.dataset.name, path: video.dataset.path },
+    resolution: { width: project.width, height: project.height },
+    sources: sources.map(({ id, name, path }) => ({ id, name, path })),
     mediaClips: clips.media,
     textClips: clips.text,
     nextId,
@@ -1578,16 +1723,15 @@ const buildProjectData = () => {
 };
 
 const saveProject = async (saveAs = false) => {
-  const video = getVideo();
-  if (!timeline.src) {
+  if (!isReady()) {
     setStatus('NOTHING TO SAVE');
     return false;
   }
-  if (!video.dataset.path) {
-    setStatus('CANNOT FIND THE SOURCE FILE ON DISK');
+  if (sources.some((src) => !src.path)) {
+    setStatus('CANNOT FIND A SOURCE FILE ON DISK');
     return false;
   }
-  const baseName = projectPath ? getProjectName() : video.dataset.name.replace(/\.[^.]+$/, '');
+  const baseName = projectPath ? getProjectName() : sources[0].name.replace(/\.[^.]+$/, '');
   const result = await window.pixelEdit.saveProject({
     filePath: saveAs ? null : projectPath || null,
     defaultName: baseName + '.pxe',
@@ -1618,23 +1762,73 @@ const openProject = async (filePath) => {
     return;
   }
   hideStartScreen();
+  const data = result.project;
 
-  const project = result.project;
-  let { sourcePath, sourceUrl } = result;
-  if (!sourcePath) {
-    // video taşınmış ya da silinmiş: kullanıcıya yerini sor
-    setStatus(`VIDEO NOT FOUND: ${project.source.name} - PLEASE LOCATE IT`);
-    const located = await window.pixelEdit.locateVideo(project.source.name);
-    if (!located) {
-      setStatus('OPEN CANCELLED: VIDEO NOT FOUND');
-      return;
+  // bulunamayan videoları kullanıcıya buldur
+  for (const src of result.sources) {
+    if (!src.path) {
+      setStatus(`VIDEO NOT FOUND: ${src.name} - PLEASE LOCATE IT`);
+      const located = await window.pixelEdit.locateVideo(src.name);
+      if (!located) {
+        setStatus('OPEN CANCELLED: VIDEO NOT FOUND');
+        return;
+      }
+      src.path = located.sourcePath;
+      src.url = located.sourceUrl;
     }
-    ({ sourcePath, sourceUrl } = located);
   }
 
-  pendingProject = { ...project, filePath: result.filePath };
-  timeline.src = ''; // aynı video zaten açık olsa bile timeline projeden yeniden kurulsun
-  addMediaEntry(sourceUrl, project.source.name, sourcePath);
+  clearProject();
+  setStatus('OPENING...');
+  try {
+    sources = await Promise.all(result.sources.map((src) => loadSource(src)));
+  } catch (error) {
+    clearProject();
+    setStatus('OPEN FAILED');
+    alert(error.message);
+    return;
+  }
+  sources.forEach(createMediaItem);
+  nextSourceId = Math.max(1, ...sources.map((src) => src.id + 1));
+
+  const res = data.resolution || { width: sources[0].width, height: sources[0].height };
+  setResolution(res.width, res.height);
+  mediaClips = data.mediaClips;
+  textClips = data.textClips.map((clip) => ({ ...clip, sprite: null }));
+  const ids = [...mediaClips, ...textClips].map((clip) => clip.id);
+  nextId = Math.max(nextId, data.nextId || 0, ...ids.map((id) => id + 1));
+  projectPath = result.filePath;
+
+  // projedeki fontlar yüklenince yazıları yeniden çiz
+  textClips.forEach((clip) => {
+    document.fonts.load(`${clip.weight} 20px "${clip.font}"`).then(() => {
+      clip.sprite = null;
+    });
+  });
+
+  startTimeline();
+  if (data.view && !data.view.fit) {
+    timeline.fit = false;
+    setZoom(data.view.pps);
+  }
+  if (data.view) {
+    timeline.time = Math.min(data.view.time || 0, timeline.duration);
+    // playhead görünsün diye timeline'ı ona kaydır
+    document.querySelector('#trackArea').scrollLeft = Math.max(0, timeline.time * timeline.pps - 40);
+  }
+  syncMedia(true);
+  markSaved();
+  setStatus('OPENED: ' + projectPath.split('/').pop());
+};
+
+// Yeni, boş proje (kaydedilmemiş iş varsa sor)
+const newProject = () => {
+  if (isDirty() && !confirm('You have unsaved changes. Start a new project and lose them?')) {
+    return false;
+  }
+  clearProject();
+  setStatus('NEW PROJECT');
+  return true;
 };
 
 const initProject = () => {
@@ -1647,7 +1841,10 @@ const initProject = () => {
       return;
     }
     const key = e.key.toLowerCase();
-    if (key === 's') {
+    if (key === 'n') {
+      e.preventDefault();
+      newProject();
+    } else if (key === 's') {
       e.preventDefault();
       saveProject(e.shiftKey);
     } else if (key === 'o') {
@@ -1745,8 +1942,11 @@ const initStartScreen = () => {
   document.querySelector('#startClose').addEventListener('click', hideStartScreen);
   document.querySelector('#startOpen').addEventListener('click', () => openProject());
   document.querySelector('#startNew').addEventListener('click', () => {
-    // yeni proje = video import et
-    document.querySelector('#videoInput').click();
+    // yeni proje = temiz sayfa + video import
+    if (newProject()) {
+      hideStartScreen();
+      document.querySelector('#videoInput').click();
+    }
   });
   // video seçilince başlangıç ekranı kapansın
   document.querySelector('#videoInput').addEventListener('change', hideStartScreen);
@@ -1775,6 +1975,7 @@ const initMenus = () => {
 
   const actions = {
     recent: showStartScreen,
+    new: newProject,
     open: () => openProject(),
     save: () => saveProject(false),
     saveas: () => saveProject(true),

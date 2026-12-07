@@ -17,6 +17,7 @@
       <div class="menu-wrap">
         <button class="menu-btn" id="fileMenuBtn">FILE</button>
         <div class="dropdown" id="fileMenu" hidden>
+          <button class="dropdown-item" data-action="new">New Project<span>&#8984;N</span></button>
           <button class="dropdown-item" data-action="recent">Recent Projects...<span></span></button>
           <button class="dropdown-item" data-action="open">Open Project...<span>&#8984;O</span></button>
           <div class="dropdown-sep"></div>
@@ -38,7 +39,7 @@
     <div class="panel-header">
       <h2>MEDIA</h2>
       <label for="videoInput" class="btn btn-small">+ IMPORT</label>
-      <input type="file" id="videoInput" accept="video/*" hidden>
+      <input type="file" id="videoInput" accept="video/*" multiple hidden>
     </div>
     <div class="panel-body" id="mediaList">
       <p class="empty">No media yet.<br>Click + IMPORT to add a video.</p>
@@ -51,11 +52,11 @@
       <span class="tag" id="videoInfo">NO VIDEO</span>
     </div>
     <div class="stage" id="stage">
-      <video id="videoPlayer" muted></video>
-      <!-- Ses ayrı bir elemandan çalıyor, böylece ses klipleri videodan bağımsız kesilebiliyor -->
-      <audio id="audioPlayer"></audio>
-      <!-- Yazılar bu canvas'a çiziliyor, videonun tam üstüne oturuyor -->
-      <canvas id="overlay" hidden></canvas>
+      <!-- Proje çerçevesi: her videonun kendi <video>/<audio> elemanı JS ile buraya eklenir -->
+      <div class="frame" id="frame">
+        <!-- Yazılar bu canvas'a çiziliyor, videoların üstünde -->
+        <canvas id="overlay" hidden></canvas>
+      </div>
     </div>
     <div class="transport">
       <button class="btn btn-small" id="backBtn">&lt;&lt; 5S</button>

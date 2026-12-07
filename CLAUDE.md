@@ -56,35 +56,42 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   Önizlemede seçili yazının 4 köşesinde tutamaç var: köşeden çekince merkez sabit kalarak boyut değişiyor (`hitTestOverlay`, `getFrame`).
 - EXPORT (FFmpeg, `ffmpeg-static` npm paketi): EXPORT butonu -> kaydet penceresi -> .mp4 (H.264 + AAC).
   Dosyalar: `preload.js` (köprü, window.pixelEdit), `main.js` (IPC: export:choose-path/run/cancel/reveal), `exporter.js` (filter_complex kurar, FFmpeg'i çalıştırır, ilerlemeyi "time=" satırlarından okur).
-  Video klipleri siyah zemine trim+setpts+overlay; yazılar renderer'da videoyla aynı boyutta şeffaf PNG'ye çizilip enable=between(t,...) ile ekleniyor (önizlemeyle birebir); ses klipleri atrim+adelay+amix.
+  Kullanılan her kaynak ayrı FFmpeg girdisi; video klipleri siyah zemine trim+setpts+scale/pad+overlay; sesi olmayan kaynakların ses klipleri atlanır; yazılar renderer'da videoyla aynı boyutta şeffaf PNG'ye çizilip enable=between(t,...) ile ekleniyor (önizlemeyle birebir); ses klipleri atrim+adelay+amix.
   İlerleme penceresi (CANCEL / SHOW IN FINDER / CLOSE). Kaynak dosyanın diskteki yolu `webUtils.getPathForFile` ile alınıp `video.dataset.path`'te tutuluyor.
 - Undo/Redo: snapshot tabanlı (`takeSnapshot`, `pushHistory`, `record`, `undo`, `redo`; en fazla 100 adım).
   Her düzenlemeden önce klip dizilerinin JSON fotoğrafı undoStack'e; yeni düzenleme redoStack'i temizler; yeni video yüklenince geçmiş sıfırlanır.
   Sürüklemeler (timeline klibi, önizlemede taşıma/boyutlandırma) bırakınca tek adım; inspector'da input'lar ilk 'input'ta fotoğraf, 'change'de tek adım.
   Cmd+Z / Cmd+Shift+Z (Cmd+Y) ve timeline'daki UNDO/REDO butonları; yazı kutusundayken Cmd+Z kutunun kendi geri alması.
-- Proje kaydet/aç (.pxe = JSON: source {name, path, relativePath}, mediaClips, textClips (sprite hariç), nextId, view {pps, fit, time}, version 1).
+- Proje kaydet/aç (.pxe = JSON version 2: resolution, sources [{id, name, path, relativePath}], mediaClips, textClips (sprite hariç), nextId, view {pps, fit, time}).
+  Version 1 (tek `source`) dosyalar main.js'te otomatik çevrilir (sourceId 1). Bulunamayan her video için "videoyu bul" penceresi.
   Cmd+S kaydet (ilk seferde "farklı kaydet"), Shift+Cmd+S farklı kaydet, Cmd+O aç, Cmd+E export. FILE menüsü (dropdown) aynı işleri yapıyor.
   main.js: project:save / project:open / project:locate-video. Video taşınmışsa önce tam yol, sonra projeye göre göreli yol denenir, o da yoksa kullanıcıya "videoyu bul" penceresi açılır.
-  Açılan proje `pendingProject`'e konur, video yüklenince `setupTimeline` onu uygular. Başlıkta proje adı + kaydedilmemişse " *" (`isDirty` = snapshot != savedKey).
+  `openProject` önce tüm kaynakları yükler (`loadSource`, Promise.all), sonra klipleri ve görünümü uygular. Başlıkta proje adı + kaydedilmemişse " *" (`isDirty` = snapshot != savedKey).
   Kaydedilmemiş değişiklik varken: pencere kapanırsa main.js uyarı penceresi (will-prevent-unload), başka proje/video açarken confirm.
 - Başlangıç ekranı (`initStartScreen`): uygulama açılınca + NEW PROJECT (video import), OPEN PROJECT..., RECENT PROJECTS listesi (ad, video, "x hours ago", yol).
   Liste main.js'te userData/recent-projects.json (en fazla 12); her kaydet/açta en üste çıkar. Silinmiş dosya "MISSING" olarak soluk görünür, X ile listeden kaldırılır.
   FILE > Recent Projects... ekranı tekrar açar; Esc / X kapatır. `openProject(filePath)` yol verilirse pencere açmadan direkt açar.
 - Git: private GitHub repo (KiwiDeluxe/pixel-edit), SSH ile push.
 - Timeline düzenleme: oynatıcı artık timeline'ın kendi saatiyle çalışıyor (`timeline` objesi, `tick`, `syncMedia`).
-  Video ve ses ayrı klipler (`mediaClips`: {type, start, end, in}); ses ayrı `<audio id="audioPlayer">`'dan çalıyor, video muted.
+  Video ve ses ayrı klipler (`mediaClips`: {type, sourceId, start, end, in}).
+- Birden fazla video: her import bir "kaynak" (`sources`: {id, name, path, url, duration, width, height, video, audio, item}).
+  Her kaynağın kendi muted `<video>`'su (`#frame` içinde üst üste) ve `<audio>`'su var; `syncMedia` o an çalan kaynağınkini gösterir/oynatır, diğerlerini durdurur.
+  Proje çözünürlüğü (`project.width/height`) = ilk videonun boyutu; `#frame` bu oranda önizlemeye sığar, farklı oranlı videolar object-fit: contain ile siyah kenarlıklı (export'ta scale+pad).
+  Import (çoklu seçim olur) -> kaynak + medya listesi satırı (küçük önizleme, süre, boyut, + = sona ekle) + timeline'ın sonuna eklenir (`importSource`, `appendSource`).
+  Medya satırı timeline'a sürüklenebilir: klip üstüne bırakılırsa önüne/arkasına, boşluğa bırakılırsa oraya (`insertSourceAt`, `makeRoom`).
+  FILE > New Project / Cmd+N (`newProject`, `clearProject`).
   Klipler (yazı/video/ses) gövdesinden kaydırılır, kenarından kısaltılır/uzatılır (kısaltırken komşunun içine giremez, kaynağın dışına uzayamaz).
   Video/ses klibi diğer kliplerin üstünden serbestçe sürüklenir; bırakınca MOUSE'un altındaki klibin önüne/arkasına "araya yerleşir" (rearrange: eski yer kapanır, yeni yerde açılır; A B C -> C'yi öne = C A B). Sürüklerken cyan çizgi girecek yeri gösterir (`findInsertTarget`, `applyRearrange`). Boş alana bırakılırsa olduğu yerde kalır.
   CUT aracı (C) ile klibe tıklayınca o noktadan bölünür; S = playhead'den böl (seçili klip ya da altındaki tümü); V = SELECT; Delete/Backspace = seçili klibi sil.
   Video klibi olmayan yerde önizleme siyah. Boş timeline alanına bas-sürükle = scrub. Infinity süreli webm'ler otomatik düzeltiliyor.
-  Timeline uzunluğu = en sondaki klibin bittiği an (`updateDuration`, `buildTracks` içinde her seferinde); tek video kaynağı.
+  Timeline uzunluğu = en sondaki klibin bittiği an (`updateDuration`, `buildTracks` içinde her seferinde).
 - Timeline zoom: konumlar piksel cinsinden (`timeline.pps` = saniye başına piksel), `#trackArea` yatay kaydırılır, içindeki `#trackContent` genişler.
   `-` / `+` / FIT butonları, klavyede - / = / 0, trackpad pinch ya da Cmd+tekerlek (mouse'un altındaki an sabit kalır, `setZoom`). En yakın 400px/sn.
   Cetvel zoom'a göre adım seçer (`RULER_STEPS`, 1 sn altı adımda 00:03.5 formatı). Oynarken playhead ekrandan çıkarsa timeline takip eder. Panel boyu değişince FIT modundaysa yeniden sığar (ResizeObserver).
   Yazılar şimdilik sadece hafızada (kaydedilmiyor), export henüz yok.
 
 ## Sıradaki işler
-1. Birden fazla videoyu timeline'a dizme, snap (mıknatıs), thumbnail/dalga formu, ses seviyesi/fade, EDIT/VIEW/HELP menüleri.
+1. Snap (mıknatıs), timeline klibinde thumbnail/dalga formu, ses seviyesi/fade, medya listesinden kaynak silme, proje çözünürlüğünü değiştirme, EDIT/VIEW/HELP menüleri.
 2. Uzun vadeli hedef #2: yazıya efektler (fikir listesindeki animasyonlar), sonra Whisper, TTS, bitcrusher.
 
 ## Kod stili

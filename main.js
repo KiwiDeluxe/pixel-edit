@@ -59,7 +59,7 @@ const addRecent = (filePath, project) => {
   list.unshift({
     path: filePath,
     name: path.basename(filePath, '.pxe'),
-    video: project.source ? project.source.name : '',
+    video: (project.sources || []).map((source) => source.name).join(', '),
     openedAt: new Date().toISOString()
   });
   writeRecent(list);
@@ -89,10 +89,12 @@ ipcMain.handle('project:save', async (event, { filePath, defaultName, project })
     target = result.filePath;
   }
 
-  // video yolunu proje dosyasına göre de kaydet: klasörü birlikte taşırsan yine bulunur
-  if (project.source && project.source.path) {
-    project.source.relativePath = path.relative(path.dirname(target), project.source.path);
-  }
+  // video yollarını proje dosyasına göre de kaydet: klasörü birlikte taşırsan yine bulunur
+  (project.sources || []).forEach((source) => {
+    if (source.path) {
+      source.relativePath = path.relative(path.dirname(target), source.path);
+    }
+  });
   fs.writeFileSync(target, JSON.stringify(project, null, 2));
   addRecent(target, project);
   return { ok: true, filePath: target };
@@ -127,18 +129,26 @@ ipcMain.handle('project:open', async (event, givenPath) => {
     return { error: 'This file is not a valid Pixel Edit project.' };
   }
 
-  // önce kayıtlı tam yol, yoksa proje dosyasına göre göreli yol
-  const source = project.source || {};
-  const candidates = [source.path, source.relativePath && path.resolve(path.dirname(filePath), source.relativePath)];
-  const found = candidates.find((candidate) => candidate && fs.existsSync(candidate)) || null;
+  // Eski (version 1) projeler tek video tutuyordu: yeni biçime çevir
+  if (!project.sources) {
+    project.sources = project.source ? [{ ...project.source, id: 1 }] : [];
+    (project.mediaClips || []).forEach((clip) => {
+      clip.sourceId = 1;
+    });
+  }
+
+  // her video için: önce kayıtlı tam yol, yoksa proje dosyasına göre göreli yol
+  const sources = project.sources.map((source) => {
+    const candidates = [
+      source.path,
+      source.relativePath && path.resolve(path.dirname(filePath), source.relativePath)
+    ];
+    const found = candidates.find((candidate) => candidate && fs.existsSync(candidate)) || null;
+    return { id: source.id, name: source.name, path: found, url: found ? pathToFileURL(found).href : null };
+  });
 
   addRecent(filePath, project);
-  return {
-    filePath,
-    project,
-    sourcePath: found,
-    sourceUrl: found ? pathToFileURL(found).href : null
-  };
+  return { filePath, project, sources };
 });
 
 // Video bulunamazsa kullanıcıya yerini sor

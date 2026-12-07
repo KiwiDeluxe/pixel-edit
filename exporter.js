@@ -30,7 +30,7 @@ const runFfmpeg = (args, onLine) =>
     });
   });
 
-// Kaynak videoda ses var mı, kaç FPS?
+// Bir videoda ses var mı, kaç FPS?
 const probeSource = async (sourcePath) => {
   const { log } = await runFfmpeg(['-hide_banner', '-i', sourcePath]);
   const fps = log.match(/(\d+(?:\.\d+)?) fps/);
@@ -42,32 +42,38 @@ const probeSource = async (sourcePath) => {
 
 /*
   FİLTRE ZİNCİRİ (filter_complex) nasıl kuruluyor:
-  - Video: timeline boyunca siyah bir zemin. Her video klibi kaynağın ilgili parçasını kesip (trim)
-    timeline'daki yerine kaydırıp (setpts) zeminin üstüne koyuyor (overlay). Boşluklar siyah kalıyor.
+  - Girdiler: önce kullanılan videolar (0, 1, 2...), sonra yazı PNG'leri.
+  - Video: timeline boyunca siyah bir zemin. Her video klibi kendi kaynağından ilgili parçayı kesip (trim)
+    proje boyutuna sığdırıp (scale + pad = siyah kenarlık), timeline'daki yerine kaydırıp (setpts)
+    zeminin üstüne koyuyor (overlay). Boşluklar siyah kalıyor.
   - Yazılar: her yazı, videoyla aynı boyutta şeffaf bir PNG. Sadece kendi zaman aralığında
     (enable=between(t, start, end)) üste ekleniyor.
   - Ses: timeline boyunca sessizlik. Her ses klibi kesilip (atrim) yerine geciktirilerek (adelay)
     sessizlikle karıştırılıyor (amix).
 */
-const buildFilters = (job, probe) => {
+const buildFilters = (job, probes) => {
   const { width: W, height: H, duration: D } = job;
   const filters = [];
+  // kaynak id -> FFmpeg girdi numarası
+  const inputOf = new Map(job.sources.map((source, i) => [source.id, i]));
+  const fps = probes.length ? probes[0].fps : 30;
 
-  filters.push(`color=c=black:s=${W}x${H}:r=${probe.fps}:d=${num(D)}[base]`);
+  filters.push(`color=c=black:s=${W}x${H}:r=${fps}:d=${num(D)}[base]`);
   let current = 'base';
 
   job.videoClips.forEach((clip, i) => {
     const len = clip.end - clip.start;
     filters.push(
-      `[0:v]trim=start=${num(clip.in)}:end=${num(clip.in + len)},` +
-        `setpts=PTS-STARTPTS+${num(clip.start)}/TB,scale=${W}:${H},setsar=1[v${i}]`
+      `[${inputOf.get(clip.sourceId)}:v]trim=start=${num(clip.in)}:end=${num(clip.in + len)},` +
+        `setpts=PTS-STARTPTS+${num(clip.start)}/TB,` +
+        `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1[v${i}]`
     );
     filters.push(`[${current}][v${i}]overlay=eof_action=pass[vb${i}]`);
     current = `vb${i}`;
   });
 
   job.texts.forEach((text, i) => {
-    const input = i + 1; // 0. girdi kaynak video, sonrakiler yazı PNG'leri
+    const input = job.sources.length + i; // önce videolar, sonra yazı PNG'leri
     filters.push(
       `[${current}][${input}:v]overlay=0:0:enable='between(t,${num(text.start)},${num(text.end)})'[t${i}]`
     );
@@ -78,14 +84,15 @@ const buildFilters = (job, probe) => {
   filters.push(`[${current}]scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[vout]`);
 
   filters.push(`anullsrc=r=48000:cl=stereo,atrim=duration=${num(D)}[silence]`);
-  const audioClips = probe.hasAudio ? job.audioClips : [];
+  // sesi olmayan videoların ses klipleri atlanır
+  const audioClips = job.audioClips.filter((clip) => probes[inputOf.get(clip.sourceId)].hasAudio);
   const audioLabels = ['[silence]'];
 
   audioClips.forEach((clip, i) => {
     const len = clip.end - clip.start;
     const delayMs = Math.round(clip.start * 1000);
     filters.push(
-      `[0:a]atrim=start=${num(clip.in)}:end=${num(clip.in + len)},asetpts=PTS-STARTPTS,` +
+      `[${inputOf.get(clip.sourceId)}:a]atrim=start=${num(clip.in)}:end=${num(clip.in + len)},asetpts=PTS-STARTPTS,` +
         `aresample=48000,aformat=channel_layouts=stereo,adelay=${delayMs}:all=1[a${i}]`
     );
     audioLabels.push(`[a${i}]`);
@@ -102,7 +109,10 @@ const exportVideo = async (job, onProgress) => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pixel-edit-'));
 
   try {
-    const probe = await probeSource(job.sourcePath);
+    const probes = [];
+    for (const source of job.sources) {
+      probes.push(await probeSource(source.path));
+    }
 
     // yazı resimlerini geçici klasöre yaz
     const textInputs = [];
@@ -114,9 +124,9 @@ const exportVideo = async (job, onProgress) => {
 
     const args = [
       '-hide_banner', '-y',
-      '-i', job.sourcePath,
+      ...job.sources.flatMap((source) => ['-i', source.path]),
       ...textInputs,
-      '-filter_complex', buildFilters(job, probe),
+      '-filter_complex', buildFilters(job, probes),
       '-map', '[vout]', '-map', '[aout]',
       '-t', num(job.duration),
       '-c:v', 'libx264', '-preset', 'medium', '-crf', '18',
