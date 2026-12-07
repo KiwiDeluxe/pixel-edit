@@ -613,6 +613,7 @@ h2 {
 }
 
 .track-label {
+  position: relative;
   height: 48px;
   display: flex;
   align-items: center;
@@ -725,6 +726,36 @@ h2 {
 
 .clip-audio.has-canvas {
   background-image: none;
+}
+
+/* kanal yüksekliği tutamacı: etiketin alt kenarı */
+.track-resizer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  z-index: 2;
+  height: 8px;
+  cursor: row-resize;
+}
+
+.track-resizer:hover {
+  background: color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+body.row-resizing,
+body.row-resizing * {
+  cursor: row-resize !important;
+  user-select: none;
+}
+
+/* alçak kanaldaki kliplerde yazı küçülür */
+.clip.clip-small {
+  font-size: 12px;
+}
+
+.clip.clip-small .clip-label {
+  line-height: 1;
 }
 
 /* A2 VOICE: yapay zeka sesi klipleri (şeritli, yazılar gibi) */

@@ -86,7 +86,21 @@ const makeClipEl = (clip, label, extraClass) => {
 
 /* --- KLİP İÇİ GÖRSELLER: video karesi şeridi ve ses dalgası --- */
 
-const CLIP_CANVAS_H = 30;      // klibin iç yüksekliği (px)
+/* --- KANAL YÜKSEKLİKLERİ (etiketin alt kenarından sürüklenir, çift tık = varsayılan) --- */
+// text/voice şeritli kanallar: değer ŞERİT başına; video/audio: kanalın kendisi
+const TRACK_DEFAULTS = { text: 24, video: 48, audio: 48, voice: 36 };
+const TRACK_LIMITS = { text: [16, 64], video: [28, 160], audio: [28, 160], voice: [22, 90] };
+let trackHeights = { ...TRACK_DEFAULTS };
+try {
+  trackHeights = { ...TRACK_DEFAULTS, ...JSON.parse(localStorage.getItem('pixelEditTrackHeights') || '{}') };
+} catch (error) {
+  // bozuk ayar: varsayılanlar
+}
+const laneCounts = { text: 1, voice: 1 }; // son çizimdeki şerit sayıları (sürüklerken lazım)
+
+// Klibin içindeki görselin yüksekliği: kanal - üst/alt boşluk (6+6) - kenarlıklar (3+3)
+const canvasHeightFor = (type) =>
+  type === 'voice' ? Math.max(8, trackHeights.voice - 10) : Math.max(10, trackHeights[type] - 18);
 const MAX_CANVAS_W = 8000;     // çok geniş kliplerde canvas'ı sınırla (CSS ile esnetilir)
 const clipCanvasCache = new Map(); // aynı klip aynı zoom'da tekrar çizilmesin
 
@@ -141,7 +155,8 @@ const drawWaveform = (canvas, clip, src, cssW) => {
 const getClipCanvas = (clip, src) => {
   const cssW = Math.max(1, (clip.end - clip.start) * timeline.pps - 6); // kenarlıklar hariç
   const props = audioProps(clip);
-  const key = [clip.id, clip.type, timeline.pps.toFixed(3), clip.in, clip.end - clip.start,
+  const height = canvasHeightFor(clip.type);
+  const key = [clip.id, clip.type, height, timeline.pps.toFixed(3), clip.in, clip.end - clip.start,
     props.volume, props.fadeIn, props.fadeOut, !!src.thumbs, !!src.peaks].join('|');
   if (clipCanvasCache.has(key)) {
     return clipCanvasCache.get(key);
@@ -149,7 +164,7 @@ const getClipCanvas = (clip, src) => {
   const canvas = document.createElement('canvas');
   canvas.classList.add('clip-canvas');
   canvas.width = Math.min(MAX_CANVAS_W, Math.ceil(cssW));
-  canvas.height = CLIP_CANVAS_H;
+  canvas.height = height;
   if (clip.type === 'video') drawThumbStrip(canvas, clip, src, cssW);
   else drawWaveform(canvas, clip, src, cssW);
   if (clipCanvasCache.size > 300) clipCanvasCache.clear();
@@ -157,9 +172,15 @@ const getClipCanvas = (clip, src) => {
   return canvas;
 };
 
+// alçak kanalda yazılar küçülsün ki taşmasın
+const isSmallTrack = (type) => (type === 'text' || type === 'voice' ? trackHeights[type] < 22 : trackHeights[type] < 36);
+
 const buildMediaTrack = (type) => {
   const track = document.querySelector(type === 'video' ? '#videoTrack' : '#audioTrack');
   track.innerHTML = '';
+  const h = trackHeights[type] + 'px';
+  track.style.height = h;
+  document.querySelector(type === 'video' ? '#videoLabel' : '#audioLabel').style.height = h;
   mediaClips
     .filter((clip) => clip.type === type)
     .forEach((clip) => {
@@ -170,6 +191,7 @@ const buildMediaTrack = (type) => {
       let label = type === 'video' ? name : `AUDIO · ${name}${volume !== 100 ? `  ${volume}%` : ''}`;
       if (noAudio) label = `NO AUDIO · ${name}`;
       const el = makeClipEl(clip, label, type === 'audio' ? 'clip-audio' : null);
+      if (isSmallTrack(type)) el.classList.add('clip-small');
       el.classList.toggle('no-audio', !!noAudio);
 
       // kareler / dalga hazırsa klibin içine çiz
@@ -237,10 +259,12 @@ const buildTextTrack = () => {
   const track = document.querySelector('#textTrack');
   track.innerHTML = '';
   const { lanes, count } = assignLanes(textClips);
-  sizeLanedTrack(track, document.querySelector('#textLabel'), count, 48, 24);
+  laneCounts.text = count;
+  sizeLanedTrack(track, document.querySelector('#textLabel'), count, trackHeights.text * 2, trackHeights.text);
 
   textClips.forEach((clip) => {
     const el = makeClipEl(clip, clip.text.split('\n')[0], clip.subtitle ? 'clip-text clip-sub' : 'clip-text');
+    if (isSmallTrack('text')) el.classList.add('clip-small');
     placeInLane(el, lanes.get(clip.id), count);
     track.appendChild(el);
   });
@@ -254,7 +278,8 @@ const buildVoiceTrack = () => {
   track.innerHTML = '';
   const clips = mediaClips.filter((clip) => clip.type === 'voice');
   const { lanes, count } = assignLanes(clips);
-  sizeLanedTrack(track, document.querySelector('#voiceLabel'), count, 40, 36);
+  laneCounts.voice = count;
+  sizeLanedTrack(track, document.querySelector('#voiceLabel'), count, trackHeights.voice + 4, trackHeights.voice);
 
   clips.forEach((clip) => {
     const src = getSource(clip.sourceId) || {};
@@ -262,6 +287,7 @@ const buildVoiceTrack = () => {
     const label = `${crush ? '8-BIT ' : ''}VOICE · ${(clip.voiceText || src.name || '').split('\n')[0]}` +
       (volume !== 100 ? `  ${volume}%` : '');
     const el = makeClipEl(clip, label, crush ? 'clip-voice clip-crushed' : 'clip-voice');
+    if (isSmallTrack('voice')) el.classList.add('clip-small');
     placeInLane(el, lanes.get(clip.id), count);
     if (src.peaks && src.peaks.hasAudio) {
       el.classList.add('has-canvas');
@@ -359,6 +385,81 @@ const clipShape = (clip) => {
   const el = clipEl(clip.id);
   if (!el) return null;
   return { rect: el.getBoundingClientRect(), color: getComputedStyle(el).backgroundColor };
+};
+
+/* --- KOPYALA / YAPIŞTIR / ÇOĞALT --- */
+let clipboard = null; // kopyalanan klibin kopyası
+
+// Klibin bağımsız bir kopyası (yazının önbellek resmi hariç)
+const cloneClip = (clip) => {
+  const { sprite, ...data } = clip;
+  return JSON.parse(JSON.stringify(data));
+};
+
+// Kopyayı "start" anına koy. Video/ses kanalında yer açılır (üst üste binmesin), yazı ve sesler şerit açar.
+const placeCopy = (source, start) => {
+  const len = source.end - source.start;
+  const copy = { ...cloneClip(source), id: nextId++, start, end: start + len };
+  if (copy.type === 'text') {
+    copy.sprite = null;
+    textClips.push(copy);
+  } else {
+    if (copy.type === 'video' || copy.type === 'audio') makeRoom(copy.type, start, len);
+    if (copy.type === 'voice') copy.textId = null; // kopya artık bir yazıya bağlı değil
+    mediaClips.push(copy);
+  }
+  return copy;
+};
+
+const afterPlace = (copy, message) => {
+  selectedId = copy.id;
+  markLanded([copy.id]);
+  buildTracks();
+  fillInspector();
+  syncMedia(true);
+  setStatus(message);
+  playSound('add');
+};
+
+const copySelected = () => {
+  const clip = findClip(selectedId);
+  if (!clip) {
+    setStatus('SELECT A CLIP TO COPY', 'error');
+    return false;
+  }
+  clipboard = cloneClip(clip);
+  setStatus('COPIED');
+  playSound('click');
+  return true;
+};
+
+// Yapıştır: playhead'in olduğu yere
+const pasteClip = () => {
+  if (!clipboard || !isReady()) {
+    setStatus('NOTHING TO PASTE', 'error');
+    return null;
+  }
+  let copy = null;
+  record(() => {
+    copy = placeCopy(clipboard, timeline.time);
+  });
+  afterPlace(copy, 'PASTED');
+  return copy;
+};
+
+// Çoğalt: kopya, klibin hemen arkasına
+const duplicateSelected = () => {
+  const clip = findClip(selectedId);
+  if (!clip) {
+    setStatus('SELECT A CLIP TO DUPLICATE', 'error');
+    return null;
+  }
+  let copy = null;
+  record(() => {
+    copy = placeCopy(clip, clip.end);
+  });
+  afterPlace(copy, 'DUPLICATED');
+  return copy;
 };
 
 const deleteSelected = () => {
@@ -668,7 +769,8 @@ const setZoom = (pps, anchorX) => {
   const anchor = anchorX !== undefined ? anchorX : areaRect.left + area.clientWidth / 2;
   const anchorTime = xToTime(anchor);
 
-  const minPps = (area.clientWidth / Math.max(1, timeline.duration)) * 0.5;
+  // en uzak: timeline'ın 6 katı (en az 1 dakika) ekrana sığar -> kısa projede de sona boşluk bırakıp rahat çalışılır
+  const minPps = area.clientWidth / Math.max(60, timeline.duration * 6);
   timeline.pps = clamp(pps, minPps, MAX_PPS);
   buildTracks();
   area.scrollLeft = anchorTime * timeline.pps - (anchor - areaRect.left);
@@ -690,7 +792,46 @@ const fitZoom = () => {
   updatePlayhead();
 };
 
+const setTrackHeight = (type, value) => {
+  const [min, max] = TRACK_LIMITS[type];
+  trackHeights[type] = Math.round(clamp(value, min, max));
+  localStorage.setItem('pixelEditTrackHeights', JSON.stringify(trackHeights));
+  buildTracks();
+};
+
+// Her kanal etiketinin altına bir tutamaç: sürükleyince kanal uzar/kısalır
+const initTrackResize = () => {
+  document.querySelectorAll('.track-label[data-track]').forEach((label) => {
+    const type = label.dataset.track;
+    const handle = document.createElement('div');
+    handle.classList.add('track-resizer');
+    handle.title = 'Drag to resize this track (double-click resets)';
+    label.appendChild(handle);
+    handle.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const startY = e.clientY;
+      const start = trackHeights[type];
+      // şeritli kanalda fare kadar büyüsün: toplam boy / şerit sayısı
+      const lanes = laneCounts[type] || 1;
+      document.body.classList.add('row-resizing');
+      const onMove = (ev) => setTrackHeight(type, start + (ev.clientY - startY) / lanes);
+      const onUp = () => {
+        document.body.classList.remove('row-resizing');
+        document.removeEventListener('mousemove', onMove);
+        document.removeEventListener('mouseup', onUp);
+      };
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup', onUp);
+    });
+    handle.addEventListener('dblclick', () => {
+      setTrackHeight(type, TRACK_DEFAULTS[type]);
+      playSound('click');
+    });
+  });
+};
+
 const initTimeline = () => {
+  initTrackResize();
   const trackArea = document.querySelector('#trackArea');
 
   document.querySelector('#zoomInBtn').addEventListener('click', () => zoomBy(1.5));
@@ -798,5 +939,31 @@ const initTimeline = () => {
     if (e.key === '=' || e.key === '+') zoomBy(1.5);
     if (e.key === '-') zoomBy(1 / 1.5);
     if (e.key === '0') fitZoom();
+    // playhead: ok = bir kare (Shift = 1 saniye), Home / End = başa / sona
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      const step = e.shiftKey ? 1 : 1 / 30;
+      setTime(timeline.time + (e.key === 'ArrowLeft' ? -step : step));
+    }
+    if (e.key === 'Home') setTime(0);
+    if (e.key === 'End') setTime(timeline.duration);
+  });
+
+  // Cmd + C / V / D: klip kopyala / yapıştır / çoğalt (yazı kutusundayken normal kopyala-yapıştır)
+  document.addEventListener('keydown', (e) => {
+    if (!(e.metaKey || e.ctrlKey) || e.shiftKey || isTyping(e.target) || isModalOpen()) {
+      return;
+    }
+    const key = e.key.toLowerCase();
+    if (key === 'c' && findClip(selectedId)) {
+      e.preventDefault();
+      copySelected();
+    } else if (key === 'v' && clipboard) {
+      e.preventDefault();
+      pasteClip();
+    } else if (key === 'd') {
+      e.preventDefault();
+      duplicateSelected();
+    }
   });
 };

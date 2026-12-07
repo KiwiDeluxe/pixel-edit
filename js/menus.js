@@ -21,6 +21,9 @@ const MENU_ACTIONS = {
   split: () => splitAtPlayhead(),
   subs: () => openSubsDialog(),
   voice: () => openVoiceDialog(),
+  copy: () => copySelected(),
+  paste: () => pasteClip(),
+  duplicate: () => duplicateSelected(),
   delete: () => deleteSelected(),
   tool: (value) => setTool(value),
   snap: () => setSnap(!timeline.snap),
@@ -49,6 +52,9 @@ const MENU_OPENERS = {
     menu.querySelector('[data-action="undo"]').disabled = !undoStack.length;
     menu.querySelector('[data-action="redo"]').disabled = !redoStack.length;
     menu.querySelector('[data-action="delete"]').disabled = !findClip(selectedId);
+    menu.querySelector('[data-action="copy"]').disabled = !findClip(selectedId);
+    menu.querySelector('[data-action="duplicate"]').disabled = !findClip(selectedId);
+    menu.querySelector('[data-action="paste"]').disabled = !clipboard || !isReady();
     menu.querySelector('[data-action="split"]').disabled = !isReady();
     menu.querySelector('[data-action="snap"] b').textContent = `Snap: ${timeline.snap ? 'ON' : 'OFF'}`;
     menu.querySelectorAll('[data-action="tool"]').forEach((item) => {
@@ -60,14 +66,15 @@ const MENU_OPENERS = {
 /* --- HELP penceresi: kısayollar / hakkında --- */
 
 const SHORTCUTS = [
-  ['PLAYBACK', [['Space', 'Play / pause']]],
+  ['PLAYBACK', [['Space', 'Play / pause'], ['Left / Right', 'One frame back / forward'], ['Shift + Left / Right', 'One second back / forward'], ['Home / End', 'Go to start / end']]],
   ['EDIT', [
     ['Cmd + Z', 'Undo'], ['Shift + Cmd + Z', 'Redo'], ['S', 'Split at playhead'],
+    ['Cmd + C / Cmd + V', 'Copy clip / paste at playhead'], ['Cmd + D', 'Duplicate clip'],
     ['Delete', 'Delete selected clip'], ['V', 'Select tool'], ['C', 'Cut tool'], ['N', 'Snap on / off']
   ]],
   ['TIMELINE', [
     ['=  /  -', 'Zoom in / out'], ['0', 'Fit timeline'], ['Pinch or Cmd + scroll', 'Zoom at the mouse'],
-    ['Drag a video from MEDIA', 'Add it to the timeline']
+    ['Drag a video from MEDIA', 'Add it to the timeline'], ['Drag the bottom of a track name', 'Track height (double-click resets)']
   ]],
   ['PROJECT', [
     ['Cmd + N', 'New project'], ['Cmd + O', 'Open project'], ['Cmd + S', 'Save'],

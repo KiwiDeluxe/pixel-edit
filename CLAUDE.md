@@ -167,7 +167,11 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
 - Timeline zoom: konumlar piksel cinsinden (`timeline.pps` = saniye başına piksel), `#trackArea` yatay kaydırılır, içindeki `#trackContent` genişler.
   `-` / `+` / FIT butonları, klavyede - / = / 0, trackpad pinch ya da Cmd+tekerlek (mouse'un altındaki an sabit kalır, `setZoom`). En yakın 400px/sn.
   Cetvel zoom'a göre adım seçer (`RULER_STEPS`, 1 sn altı adımda 00:03.5 formatı). Oynarken playhead ekrandan çıkarsa timeline takip eder. Panel boyu değişince FIT modundaysa yeniden sığar (ResizeObserver).
-  Yazılar şimdilik sadece hafızada (kaydedilmiyor), export henüz yok.
+  Zoom-out sınırı: timeline'ın 6 katı (en az 60 sn) ekrana sığar.
+- Kanal yükseklikleri: etiketin alt kenarı (`.track-resizer`) sürüklenir, çift tık = varsayılan (`trackHeights`, `TRACK_DEFAULTS`, `setTrackHeight`,
+  localStorage `pixelEditTrackHeights`). text/voice değeri şerit başına; klip görselleri yüksekliğe göre çizilir (`canvasHeightFor`); alçak kanalda `.clip-small`.
+- Kopyala/yapıştır/çoğalt: Cmd+C / Cmd+V (playhead'e) / Cmd+D (klibin arkasına), EDIT menüsünde de (`clipboard`, `placeCopy`; video/ses `makeRoom` ile yer açar).
+  Ok tuşları = 1 kare (1/30 sn), Shift = 1 sn, Home/End = baş/son.
 
 ## Dosya yapısı
 - Ana süreç (Node): `main.js` (pencere + IPC), `preload.js` (köprü, window.pixelEdit), `exporter.js` (FFmpeg export), `media-analysis.js` (kareler + ses dalgası).

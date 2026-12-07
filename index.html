@@ -36,6 +36,9 @@
           <button class="dropdown-item" data-action="split"><b>Split at Playhead</b><span>S</span></button>
           <button class="dropdown-item" data-action="subs"><b>Auto Subtitles...</b><span>AI</span></button>
           <button class="dropdown-item" data-action="voice"><b>AI Voice...</b><span>AI</span></button>
+          <button class="dropdown-item" data-action="copy"><b>Copy Clip</b><span>&#8984;C</span></button>
+          <button class="dropdown-item" data-action="paste"><b>Paste at Playhead</b><span>&#8984;V</span></button>
+          <button class="dropdown-item" data-action="duplicate"><b>Duplicate Clip</b><span>&#8984;D</span></button>
           <button class="dropdown-item" data-action="delete"><b>Delete Selected Clip</b><span>&#9003;</span></button>
           <div class="dropdown-sep"></div>
           <button class="dropdown-item" data-action="tool" data-value="select"><b>Select Tool</b><span>V</span></button>
@@ -390,10 +393,10 @@
     <div class="timeline-body">
       <div class="track-labels">
         <div class="ruler-spacer"></div>
-        <div class="track-label" id="textLabel">T1 TEXT</div>
-        <div class="track-label">V1 VIDEO</div>
-        <div class="track-label">A1 AUDIO</div>
-        <div class="track-label track-voice" id="voiceLabel">A2 VOICE</div>
+        <div class="track-label" id="textLabel" data-track="text">T1 TEXT</div>
+        <div class="track-label" id="videoLabel" data-track="video">V1 VIDEO</div>
+        <div class="track-label" id="audioLabel" data-track="audio">A1 AUDIO</div>
+        <div class="track-label track-voice" id="voiceLabel" data-track="voice">A2 VOICE</div>
       </div>
       <!-- trackArea yatay kaydırılır; içindeki trackContent zoom'a göre genişler -->
       <div class="track-area" id="trackArea">
