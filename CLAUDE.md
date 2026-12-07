@@ -82,6 +82,13 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   pixelSnap (kayma yazının piksel ızgarasına yuvarlanır, retro adımlı), typeCursor (daktilo/untype'ta █ imleç).
   Kalite: pop/shrink'te sprite esnetilmez, o boyutta yeniden çizilir (kare pikseller); slide yazının kutusuna göre tam ekran dışından gelir/çıkar;
   rainbow harf başına renk (sprite'ta `colors`); glitch v2 = RGB split + dikey sarsıntı + dilim kayması + renkli veri blokları; dissolve = `dissolveSprite`.
+  EXPORT AKICILIĞI (kullanıcı 24 fps telefon videosunda altyazı titremesi bildirdi, düzeltildi):
+  - Çıktı kare hızı = kaynağın en az 48'e ulaşan katı (`smoothFps`: 24->48, 25->50, 30->60), main'de `getExportFps` (IPC export:fps); yazı katmanları bu fps'te çizilir.
+  - Yazı parçalarının başı/sonu çıktının kare ızgarasına yuvarlanır (bitişik parçalar arasında boşluk yok); still = enable gte/lt (yarı açık aralık).
+  - PNG dizilerinin son karesi FFmpeg'de düşüyordu (özellikle döndürme bilgili telefon videolarında): tpad=stop_mode=clone:stop=1 + enable='lt(t,end)'.
+  - Animasyon kareleri karenin ORTASINDAKİ andan çizilir (ilk kare efektin "boş" başlangıcına denk gelmesin).
+  - Altyazı satırları/kelimeleri arasında milisaniyelik boşluk bırakılmaz (`buildSubtitleLines`, `buildWordLines`).
+  - Testi: 07-export "WORD POP subtitles never vanish" (PHONE fixture: 1024x576 + 90° döndürme + 24 fps; eski kodda 12 kare kaybolur).
   Export: `renderTextLayers` -> hareketsiz kısım tek PNG (still), efektli kısım 30fps PNG dizisi (seq, FFmpeg'e -framerate ile girer, setpts ile kaydırılır).
 - Snap (mıknatıs): klip kaydırma/kısaltma ve medya bırakma 0'a, playhead'e, diğer kliplerin başı/sonuna yapışır (`findSnap`, ekranda 10px = `SNAP_PX`).
   Yapışınca `#snapLine` görünür. SNAP butonu / N tuşu, tercih localStorage `pixelEditSnap` (varsayılan açık).

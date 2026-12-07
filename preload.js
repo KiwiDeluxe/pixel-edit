@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('pixelEdit', {
   // export'u başlat, bitince sonucu döndürür
   exportVideo: (job) => ipcRenderer.invoke('export:run', job),
   cancelExport: () => ipcRenderer.invoke('export:cancel'),
+  getExportFps: (sources) => ipcRenderer.invoke('export:fps', sources),
 
   // export ilerledikçe (0-1 arası) haber ver
   onExportProgress: (callback) => {

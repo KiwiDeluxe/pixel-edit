@@ -12,6 +12,27 @@ let currentProcess = null;
 let cancelled = false;
 
 const num = (n) => Number(n).toFixed(3);
+const exact = (n) => Number(n).toFixed(6); // kare sınırları için daha hassas
+
+/*
+  AKICI KARE HIZI: uygulama önizlemeyi ekranın hızında (~60 fps) çizer. Export kaynağın hızında (ör. 24 fps)
+  kalırsa yazı animasyonları kesik kesik görünür. Çıktı, kaynak hızının en az 48 fps'e ulaşan KATI olur:
+  24 -> 48, 25 -> 50, 30 -> 60, 60 -> 60. Kat olduğu için videonun kendi hareketi bozulmaz (her kare tam 2 kez).
+*/
+const smoothFps = (fps) => {
+  if (!fps || !Number.isFinite(fps)) return 60;
+  if (fps >= 48) return Math.min(fps, 60);
+  return fps * Math.ceil(48 / fps);
+};
+
+// Kullanılan videoların en yüksek kare hızı ve buna göre çıktı kare hızı
+const getExportFps = async (sources) => {
+  let sourceFps = 0;
+  for (const source of sources) {
+    sourceFps = Math.max(sourceFps, (await probeSource(source.path)).fps);
+  }
+  return { sourceFps: sourceFps || 30, outFps: smoothFps(sourceFps || 30) };
+};
 
 // FFmpeg'i çalıştır, yazdığı her satırı onLine'a ver
 const runFfmpeg = (args, onLine) =>
@@ -69,7 +90,7 @@ const buildFilters = (job, probes) => {
   const filters = [];
   // kaynak id -> FFmpeg girdi numarası
   const inputOf = new Map(job.sources.map((source, i) => [source.id, i]));
-  const fps = probes.length ? probes[0].fps : 30;
+  const fps = job.fps || (probes.length ? probes[0].fps : 30);
 
   filters.push(`color=c=black:s=${W}x${H}:r=${fps}:d=${num(D)}[base]`);
   let current = 'base';
@@ -88,12 +109,15 @@ const buildFilters = (job, probes) => {
   job.layers.forEach((layer, i) => {
     const input = job.sources.length + i; // önce videolar, sonra yazı katmanları
     if (layer.type === 'still') {
+      // [start, end) aralığı, kare ızgarasına hizalı: bitişik parçalar arasında boşluk ya da çakışma kalmaz
       filters.push(
-        `[${current}][${input}:v]overlay=0:0:enable='between(t,${num(layer.start)},${num(layer.end)})'[t${i}]`
+        `[${current}][${input}:v]overlay=0:0:enable='gte(t,${exact(layer.start - 0.0005)})*lt(t,${exact(layer.end - 0.0005)})'[t${i}]`
       );
     } else {
-      filters.push(`[${input}:v]setpts=PTS-STARTPTS+${num(layer.start)}/TB[ls${i}]`);
-      filters.push(`[${current}][ls${i}]overlay=0:0:eof_action=pass[t${i}]`);
+      // Son kare düşmesin: dizinin son karesini bir kare uzat (tpad), ama tam bitiş anında kapat (enable).
+      // (yoksa FFmpeg son kareyi okuyunca "dizi bitti" deyip o kareyi göstermeden geçiyor -> yazı bir kare kaybolur)
+      filters.push(`[${input}:v]setpts=PTS-STARTPTS+${exact(layer.start)}/TB,tpad=stop_mode=clone:stop=1[ls${i}]`);
+      filters.push(`[${current}][ls${i}]overlay=0:0:eof_action=pass:enable='lt(t,${exact(layer.end - 0.0005)})'[t${i}]`);
     }
     current = `t${i}`;
   });
@@ -227,4 +251,4 @@ const cancelExport = () => {
   }
 };
 
-module.exports = { exportVideo, cancelExport, renderAudioMix, ffmpegPath };
+module.exports = { exportVideo, cancelExport, renderAudioMix, getExportFps, smoothFps, ffmpegPath };

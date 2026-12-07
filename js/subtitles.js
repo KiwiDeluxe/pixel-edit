@@ -76,8 +76,9 @@ const buildSubtitleLines = (words, maxChars) => {
   });
   lines.forEach((l, i) => {
     const next = lines[i + 1];
-    if (next && next.start - l.end < 0.4) l.end = next.start - 0.02; // küçük boşluğu kapat
-    const limit = next ? next.start - 0.02 : l.end + 1;
+    // küçük boşluğu TAMAMEN kapat: arada milisaniyelik boşluk bile kalırsa export'ta o karede altyazı kaybolup titrer
+    if (next && next.start - l.end < 0.4) l.end = next.start;
+    const limit = next ? next.start : l.end + 1;
     if (l.end - l.start < 0.8) l.end = Math.min(l.start + 0.8, limit);
   });
   return lines;
@@ -87,9 +88,10 @@ const buildSubtitleLines = (words, maxChars) => {
 const buildWordLines = (words) =>
   words.map((word, i) => {
     const next = words[i + 1];
-    let end = next && next.start - word.end < 0.35 ? next.start - 0.01 : word.end + 0.2;
+    // kelimeler arası küçük boşluk tamamen kapatılır (yoksa export'ta kelime geçişlerinde titreme olur)
+    let end = next && next.start - word.end < 0.35 ? next.start : word.end + 0.2;
     end = Math.max(end, word.start + 0.25);
-    if (next) end = Math.min(end, Math.max(next.start - 0.01, word.start + 0.1));
+    if (next) end = Math.min(end, Math.max(next.start, word.start + 0.1));
     return { words: [word], text: word.text.replace(/[.,;:]+$/, ''), start: word.start, end };
   });
 

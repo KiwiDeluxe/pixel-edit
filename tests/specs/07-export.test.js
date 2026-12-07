@@ -4,7 +4,7 @@ const path = require('path');
 
 module.exports = {
   name: 'export',
-  run: async ({ js, expect, wait, importFixture, work, frameColor, countPixels, audioLevel, audioFreq, probe }) => {
+  run: async ({ js, expect, wait, importFixture, work, frameColor, countPixels, framePixelCounts, audioLevel, audioFreq, probe }) => {
     await importFixture('A');
     await importFixture('B');
     await importFixture('C');
@@ -46,6 +46,41 @@ module.exports = {
     const freq = audioFreq(out, 24);
     expect("B's own sound in B's part (880 Hz)", Math.abs(freq - 880) < 20, freq);
     expect('silent video part is silent', audioLevel(out, 29.5, 1) < -80, audioLevel(out, 29.5, 1));
+
+    expect('smooth frame rate: 30 fps source -> 60 fps export', info.fps === 60, info.fps);
+
+    // TİTREME TESTİ (kullanıcının 24 fps telefon videosundaki hata): WORD POP altyazıları kelime kelime gelirken
+    // yazı hiçbir karede kaybolmamalı. (Eski hatalar: pop'un son karesi düşüyordu, girişle sabit kısım arasında boşluk vardı.)
+    await js('markSaved(); newProject(); true');
+    await importFixture('PHONE');
+    expect('rotated phone video is shown upright (576x1024)', (await js("project.width + 'x' + project.height")) === '576x1024');
+    await js(`(() => {
+      // gerçek altyazı üretim koduyla; kelime başlangıçları bir kare süresi boyunca kayar -> her hizalama denenir
+      const words = [];
+      let t = 1;
+      ['BU', 'YAPTIGIM', 'UYGULAMA', 'ICIN', 'BIR', 'TEST', 'VIDEOSU', 'CEKIYORUM', 'SIMDI', 'BAKALIM', 'NASIL', 'OLMUS'].forEach((text, i) => {
+        const len = 0.3 + 1 / 24 / 12;
+        words.push({ text, start: t, end: t + len - [0.01, 0.03, 0.0][i % 3] });
+        t += len;
+      });
+      textClips = makeSubtitleClips(words, { style: 'pop', language: 'tr' }).map((c) => ({ ...c, color: '#ff00ff' }));
+      window.__starts = textClips.map((c) => c.start);
+      window.__wordsEnd = t;
+      buildTracks();
+    })()`);
+    const flickerOut = path.join(work, 'flicker.mp4');
+    const flicker = await js(`runExport(${JSON.stringify(flickerOut)})`);
+    await js("document.querySelector('#exportClose').click()");
+    const outFps = probe(flickerOut).fps;
+    expect('smooth frame rate: 24 fps phone video -> 48 fps export', outFps === 48, outFps);
+
+    const from = 1;
+    // WORD POP yazıları çerçevenin %72 yüksekliğinde: o şeridi tara
+    const perFrame = framePixelCounts(flickerOut, from, (await js('window.__wordsEnd')) - from - 0.05, 0, 680, 576, 120, (r, g, b) => r > 150 && b > 150 && g < 110);
+    // her kelimenin İLK karesi pop'un başı (tasarım gereği küçücük): onları sayma
+    const firstFrames = new Set((await js('window.__starts')).map((t) => Math.round((t - from) * outFps)));
+    const vanished = perFrame.map((n, f) => (n < 20 && !firstFrames.has(f) ? (from + f / outFps).toFixed(3) : null)).filter(Boolean);
+    expect('WORD POP subtitles never vanish for a frame (no flicker)', flicker.ok && perFrame.length > 100 && vanished.length === 0, `${vanished.length} vanished of ${perFrame.length}: ${vanished.slice(0, 6).join(' ')}`);
 
     // iptal
     const cancelled = path.join(work, 'cancel.mp4');

@@ -29,7 +29,8 @@ dialog.showMessageBoxSync = () => dialogs.messageBoxAnswer; // 0 = "kaydetmeden 
 /* ---------- test videoları ---------- */
 
 const ff = (args) => {
-  const result = spawnSync(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
+  // ham kare verisi büyük olabilir: varsayılan 1 MB çıktı sınırını büyüt
+  const result = spawnSync(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-y', ...args], { maxBuffer: 1024 * 1024 * 512 });
   if (result.status !== 0) throw new Error('ffmpeg failed: ' + result.stderr.toString());
   return result.stdout;
 };
@@ -63,6 +64,18 @@ const makeFixtures = () => {
     // konuşma (macOS'ta), metinleri SPEECH'te
     SPEECH_EN: makeSpeech('en'),
     SPEECH_TR: makeSpeech('tr'),
+    // 24 fps (telefon/WhatsApp videoları gibi): kare hızı ve titreme testleri için
+    E24: make('e_24fps_6s.mp4', ['-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000', '-t', '6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac']),
+    // TELEFON VİDEOSU gibi: dikey çekilmiş ama yan kaydedilmiş (90° döndürme bilgisi), 24 fps, zaman ölçeği 600
+    PHONE: (() => {
+      const file = path.join(FIXTURES, 'f_phone_rotated_24fps.mp4');
+      if (fs.existsSync(file)) return file;
+      const raw = path.join(FIXTURES, 'f_phone_raw.mp4');
+      ff(['-f', 'lavfi', '-i', 'testsrc2=size=1024x576:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=44100', '-t', '6', '-c:v', 'libx264', '-profile:v', 'baseline', '-pix_fmt', 'yuv420p', '-video_track_timescale', '600', '-c:a', 'aac', raw]);
+      ff(['-display_rotation', '90', '-i', raw, '-c', 'copy', file]);
+      fs.rmSync(raw, { force: true });
+      return file;
+    })(),
     // sesi var ama konuşma yok (hafif uğultu): yapay zeka cümle uydurmamalı
     HUM: make('d_hum_6s.mp4', ['-f', 'lavfi', '-i', 'color=c=0x553322:size=640x360:rate=30', '-f', 'lavfi', '-i', 'anoisesrc=color=brown:amplitude=0.02:sample_rate=48000', '-t', '6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac']),
     // 16:9, 20 sn, 440 Hz ses, köşede zaman sayacı
@@ -93,6 +106,21 @@ const countPixels = (file, t, x, y, w, h, test) => {
   return count;
 };
 
+// [start, start+dur] aralığındaki HER karede, bölgede koşula uyan piksel sayısı (titreme/kaybolma testi için)
+const framePixelCounts = (file, start, dur, x, y, w, h, test) => {
+  const out = ff(['-ss', String(start), '-t', String(dur), '-i', file, '-vf', `crop=${w}:${h}:${x}:${y}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+  const frameBytes = w * h * 3;
+  const counts = [];
+  for (let f = 0; f + frameBytes <= out.length; f += frameBytes) {
+    let count = 0;
+    for (let i = f; i < f + frameBytes; i += 3) {
+      if (test(out[i], out[i + 1], out[i + 2])) count++;
+    }
+    counts.push(count);
+  }
+  return counts;
+};
+
 // [start, start+dur] aralığının ortalama ses seviyesi (dB)
 const audioLevel = (file, start, dur) => {
   const result = spawnSync(ffmpegPath, ['-hide_banner', '-ss', String(start), '-t', String(dur), '-i', file, '-vn', '-af', 'volumedetect', '-f', 'null', '-']);
@@ -116,8 +144,10 @@ const probe = (file) => {
   const log = result.stderr.toString();
   const d = log.match(/Duration: (\d+):(\d+):([\d.]+)/);
   const size = log.match(/Video: .*?(\d{2,5})x(\d{2,5})/);
+  const fps = log.match(/(\d+(?:\.\d+)?) fps/);
   return {
     duration: d ? +d[1] * 3600 + +d[2] * 60 + +d[3] : 0,
+    fps: fps ? parseFloat(fps[1]) : 0,
     width: size ? +size[1] : 0,
     height: size ? +size[2] : 0,
     hasAudio: /Audio:/.test(log)
@@ -155,6 +185,7 @@ const makeEnv = (win, fixtures) => {
     work: WORK,
     frameColor,
     countPixels,
+    framePixelCounts,
     audioLevel,
     audioFreq,
     probe,

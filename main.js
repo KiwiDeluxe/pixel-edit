@@ -2,7 +2,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
-const { exportVideo, cancelExport } = require('./exporter');
+const { exportVideo, cancelExport, getExportFps } = require('./exporter');
 const mediaAnalysis = require('./media-analysis');
 const subtitles = require('./subtitles');
 
@@ -204,6 +204,7 @@ ipcMain.handle('export:run', (event, job) =>
 );
 
 ipcMain.handle('export:cancel', () => cancelExport());
+ipcMain.handle('export:fps', (event, sources) => getExportFps(sources));
 
 ipcMain.handle('export:reveal', (event, filePath) => shell.showItemInFolder(filePath));
 

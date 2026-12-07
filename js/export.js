@@ -3,7 +3,6 @@
 
 /* ---------- EXPORT ---------- */
 
-const EXPORT_FPS = 30; // hareketli yazı karelerinin hızı
 
 const canvasToPng = async (canvas) => {
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
@@ -16,7 +15,7 @@ const canvasToPng = async (canvas) => {
   Örn. fade in + fade out olan yazı: [giriş kareleri] [tek resim] [çıkış kareleri].
   Sürekli (loop) efekt varsa yazının tamamı kare kare.
 */
-const renderTextLayers = async (onProgress) => {
+const renderTextLayers = async (fps, onProgress) => {
   const canvas = document.createElement('canvas');
   canvas.width = project.width;
   canvas.height = project.height;
@@ -52,28 +51,41 @@ const renderTextLayers = async (onProgress) => {
     if (outDur > 0) plan.push({ clip, anim: true, start: clip.end - outDur, end: clip.end });
   });
 
-  const frameCount = (seg) => Math.max(1, Math.round((seg.end - seg.start) * EXPORT_FPS));
-  const total = plan.reduce((sum, seg) => sum + (seg.anim ? frameCount(seg) : 1), 0);
+  /*
+    KARE IZGARASI: her parçanın başı ve sonu çıktının kare zamanlarına (1/fps'in katları) yuvarlanır.
+    Bitişik parçalar aynı sınırı paylaştığı için aralarında boşluk kalmaz (yoksa yazı bazı karelerde kaybolup titrer).
+  */
+  const toFrame = (t) => Math.round(t * fps);
+  plan.forEach((seg) => {
+    seg.startF = toFrame(seg.start);
+    seg.endF = toFrame(seg.end);
+  });
+  const segments = plan.filter((seg) => seg.endF > seg.startF);
+  const total = segments.reduce((sum, seg) => sum + (seg.anim ? seg.endF - seg.startF : 1), 0);
   let done = 0;
   const layers = [];
 
-  for (const seg of plan) {
+  for (const seg of segments) {
     if (exportCancelRequested) return null; // hazırlanırken CANCEL'a basıldı
+    const start = seg.startF / fps;
+    const end = seg.endF / fps;
     if (!seg.anim) {
-      drawAt(seg.clip, (seg.start + seg.end) / 2);
-      layers.push({ type: 'still', start: seg.start, end: seg.end, png: await canvasToPng(canvas) });
+      drawAt(seg.clip, (start + end) / 2);
+      layers.push({ type: 'still', start, end, png: await canvasToPng(canvas) });
       done++;
       continue;
     }
     const frames = [];
-    for (let i = 0; i < frameCount(seg); i++) {
+    for (let f = seg.startF; f < seg.endF; f++) {
       if (exportCancelRequested) return null;
-      drawAt(seg.clip, seg.start + i / EXPORT_FPS);
+      // karenin ORTASINDAKİ an: ilk kare efektin tam başlangıcına (ör. pop'ta boyut 0 = görünmez) denk gelmesin
+      const t = clamp((f + 0.5) / fps, seg.clip.start, seg.clip.end - 1e-4);
+      drawAt(seg.clip, t);
       frames.push(await canvasToPng(canvas));
       done++;
       if (done % 5 === 0) onProgress(done / total);
     }
-    layers.push({ type: 'seq', start: seg.start, end: seg.end, fps: EXPORT_FPS, frames });
+    layers.push({ type: 'seq', start, end, fps, frames });
   }
   return layers;
 };
@@ -115,15 +127,19 @@ const runExport = async (outPath) => {
     const { volume, fadeIn, fadeOut } = audioProps(clip);
     return { sourceId: clip.sourceId, start: clip.start, end: clip.end, in: clip.in, volume, fadeIn, fadeOut };
   };
+  const jobSources = sources.filter((src) => used.has(src.id)).map(({ id, path }) => ({ id, path }));
+  // çıktı kare hızı: kaynağın en az 48 fps'e ulaşan katı (yazı animasyonları önizlemedeki gibi akıcı olsun)
+  const { outFps } = await window.pixelEdit.getExportFps(jobSources);
   const job = {
-    sources: sources.filter((src) => used.has(src.id)).map(({ id, path }) => ({ id, path })),
+    sources: jobSources,
+    fps: outFps,
     outPath,
     width: project.width,
     height: project.height,
     duration: timeline.duration,
     videoClips: mediaClips.filter((c) => c.type === 'video').sort(byTime).map(pick),
     audioClips: mediaClips.filter((c) => c.type === 'audio').sort(byTime).map(pick),
-    layers: await renderTextLayers((progress) => {
+    layers: await renderTextLayers(outFps, (progress) => {
       showExportState({ title: `PREPARING TEXT... ${Math.round(progress * 100)}%`, progress });
     })
   };
