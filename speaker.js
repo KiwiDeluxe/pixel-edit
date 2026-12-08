@@ -392,6 +392,17 @@ module.exports = { synthesize, cleanText, chunkText, detectLanguage, phonemizeEn
 // utilityProcess olarak çalışıyorsak ana süreçten gelen işleri dinle
 if (process.parentPort) {
   process.parentPort.on('message', async ({ data }) => {
+    if (data.type === 'ping') {
+      // paket testi: onnxruntime ve fonetik kütüphanesi bu kurulumda çalışıyor mu?
+      try {
+        const phonemes = await phonemizeEnglish('Hello');
+        new ort.Tensor('float32', new Float32Array(1), [1]);
+        process.parentPort.postMessage({ type: 'pong', ok: phonemes.length > 0 });
+      } catch (error) {
+        process.parentPort.postMessage({ type: 'pong', ok: false, message: error.message });
+      }
+      return;
+    }
     if (data.type !== 'speak') return;
     try {
       const result = await synthesize(data.options, (progress) => {

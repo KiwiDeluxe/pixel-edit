@@ -8,3 +8,4 @@ node_modules/
 tests/.fixtures/
 tests/.models/
 voice-samples/
+dist/

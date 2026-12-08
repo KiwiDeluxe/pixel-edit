@@ -7,13 +7,18 @@
 const clipAt = (type, t) =>
   mediaClips.find((clip) => clip.type === type && t >= clip.start && t < clip.end) || null;
 
+const clipSpeed = (clip) => (clip && clip.speed > 0 ? clip.speed : 1);
+
 // Bir video/ses elemanını timeline saatine uydur
 const syncElement = (el, clip, force) => {
   if (!clip) {
     if (!el.paused) el.pause();
     return;
   }
-  const sourceTime = clip.in + (timeline.time - clip.start);
+  // HIZ: 2x klipte timeline'ın 1 saniyesi kaynağın 2 saniyesi
+  const speed = clipSpeed(clip);
+  const sourceTime = clip.in + (timeline.time - clip.start) * speed;
+  if (el.playbackRate !== speed) el.playbackRate = speed; // ses perdesi korunur (tarayıcı varsayılanı)
   // küçük kaymaları görmezden gel, yoksa sürekli takılır
   if (force || Math.abs(el.currentTime - sourceTime) > 0.25) {
     el.currentTime = sourceTime;
@@ -28,9 +33,14 @@ const syncMedia = (force = false) => {
   const audioClip = clipAt('audio', timeline.time);
 
   sources.forEach((src) => {
-    if (src.kind === 'voice') {
-      // yapay zeka sesi: kendi kanalında (A2), başka seslerle aynı anda çalabilir
-      const voiceClip = mediaClips.find((c) => c.type === 'voice' && c.sourceId === src.id &&
+    if (src.kind === 'image') {
+      // fotoğraf: sadece göster/gizle
+      src.video.style.visibility = videoClip && videoClip.sourceId === src.id ? 'visible' : 'hidden';
+      return;
+    }
+    if (AUDIO_KINDS.includes(src.kind)) {
+      // yapay zeka sesi (A2) / müzik (A3): kendi kanalında, başka seslerle aynı anda çalabilir
+      const voiceClip = mediaClips.find((c) => c.type === src.kind && c.sourceId === src.id &&
         timeline.time >= c.start && timeline.time < c.end) || null;
       syncElement(src.audio, voiceClip, force);
       if (voiceClip && src.gain) {
@@ -107,18 +117,20 @@ const drawVideoFx = () => {
   const canvas = document.querySelector('#fxCanvas');
   const clip = isReady() ? clipAt('video', timeline.time) : null;
   const src = clip && getSource(clip.sourceId);
-  const fx = clip && videoFxProps(clip);
-  if (!clip || !src || !VideoFX.isActive(fx)) {
+  // geçişler zamana bağlı: o anki etkileri çöz (klibin ortasında geçiş yoksa normal video görünür)
+  const fx = clip && VideoFX.resolve(videoFxProps(clip), timeline.time - clip.start, clip.end - clip.start);
+  if (!clip || !src || !VideoFX.isVisual(fx)) {
     canvas.hidden = true;
     fxLastKey = '';
     return;
   }
   // video yeni kareyi arıyorsa (seek): son işlenmiş kare ekranda kalsın, efektsiz kare parlamasın
-  if (src.video.readyState < 2 || src.video.seeking) return;
+  const isImage = src.kind === 'image';
+  if (!isImage && (src.video.readyState < 2 || src.video.seeking)) return;
   const pw = Math.max(160, Math.round(Math.min(project.width, 960 * fxPreviewScale)));
   const ph = Math.max(90, Math.round((pw * project.height) / project.width));
   // durmuşken aynı kareyi tekrar tekrar işleme
-  const key = [clip.id, src.video.currentTime, timeline.time, pw, fx.fxPixelate, fx.fxPalette, fx.fxDither, fx.fxCrt, fx.fxVhs].join('|');
+  const key = [clip.id, isImage ? 0 : src.video.currentTime, timeline.time, pw, JSON.stringify(fx)].join('|');
   if (key === fxLastKey && !canvas.hidden) return;
   fxLastKey = key;
   if (canvas.width !== pw || canvas.height !== ph) {
@@ -129,8 +141,8 @@ const drawVideoFx = () => {
   ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, pw, ph);
   // export'taki gibi: video çerçeveye sığar, kenarlar siyah (scale + pad)
-  const vw = src.video.videoWidth || pw;
-  const vh = src.video.videoHeight || ph;
+  const vw = src.video.videoWidth || src.video.naturalWidth || pw;
+  const vh = src.video.videoHeight || src.video.naturalHeight || ph;
   const fit = Math.min(pw / vw, ph / vh);
   ctx.drawImage(src.video, (pw - vw * fit) / 2, (ph - vh * fit) / 2, vw * fit, vh * fit);
   const started = performance.now();
@@ -154,9 +166,9 @@ const tick = (now) => {
 
     // Video oynuyorsa saati videodan oku (en akıcısı), yoksa sesten, o da yoksa gerçek zamandan say
     if (isRunning(videoEl)) {
-      timeline.time = videoClip.start + (videoEl.currentTime - videoClip.in);
+      timeline.time = videoClip.start + (videoEl.currentTime - videoClip.in) / clipSpeed(videoClip);
     } else if (isRunning(audioEl)) {
-      timeline.time = audioClip.start + (audioEl.currentTime - audioClip.in);
+      timeline.time = audioClip.start + (audioEl.currentTime - audioClip.in) / clipSpeed(audioClip);
     } else {
       timeline.time += (now - timeline.lastTick) / 1000;
     }
@@ -196,7 +208,7 @@ const clearProject = () => {
   pause();
   sources.forEach((src) => {
     src.video.remove();
-    src.audio.remove();
+    if (src.audio) src.audio.remove();
     if (src.gain) src.gain.disconnect(); // ses düğümü bağlantısını kopar
     URL.revokeObjectURL(src.url);
   });
@@ -211,7 +223,7 @@ const clearProject = () => {
   timeline.duration = 0;
   document.querySelector('#videoInfo').textContent = 'NO VIDEO';
   document.querySelector('#mediaList').innerHTML =
-    '<p class="empty">No media yet.<br>Click + IMPORT to add videos.</p>';
+    '<p class="empty">No media yet.<br>Click + IMPORT to add videos, music or photos.</p>';
   clearHistory();
   buildTracks();
   fillInspector();

@@ -160,7 +160,10 @@ ipcMain.handle('project:locate-video', async (event, name) => {
   const result = await dialog.showOpenDialog(window, {
     title: `Locate "${name}"`,
     properties: ['openFile'],
-    filters: [{ name: 'Video', extensions: ['mp4', 'mov', 'webm', 'mkv', 'm4v', 'avi'] }]
+    filters: [{
+      name: 'Media',
+      extensions: ['mp4', 'mov', 'webm', 'mkv', 'm4v', 'avi', 'mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp']
+    }]
   });
   if (result.canceled) {
     return null;
@@ -220,4 +223,23 @@ ipcMain.handle('export:fps', (event, sources) => getExportFps(sources));
 
 ipcMain.handle('export:reveal', (event, filePath) => shell.showItemInFolder(filePath));
 
-app.whenReady().then(pencereAc);
+/*
+  PAKET TESTİ (PIXEL_EDIT_SMOKE=1): paketlenmiş uygulamada FFmpeg ve yapay zeka motorları açılıyor mu?
+  Sonucu "SMOKE {...}" satırı olarak yazar ve kapanır. (.dmg yapınca npm run dist:check bunu çalıştırır)
+*/
+const smokeTest = async () => {
+  const { spawn } = require('child_process');
+  const { ffmpegPath } = require('./exporter');
+  const result = { packaged: app.isPackaged };
+  result.ffmpeg = await new Promise((resolve) => {
+    const proc = spawn(ffmpegPath, ['-hide_banner', '-version']);
+    proc.on('close', (code) => resolve(code === 0));
+    proc.on('error', () => resolve(false));
+  });
+  result.voice = await voice.ping();
+  result.subtitles = await subtitles.ping();
+  process.stdout.write(`SMOKE ${JSON.stringify(result)}\n`);
+  app.exit(result.ffmpeg && result.voice.ok && result.subtitles.ok ? 0 : 1);
+};
+
+app.whenReady().then(() => (process.env.PIXEL_EDIT_SMOKE === '1' ? smokeTest() : pencereAc()));

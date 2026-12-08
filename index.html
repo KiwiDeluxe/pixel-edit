@@ -75,10 +75,10 @@
     <div class="panel-header">
       <h2>MEDIA</h2>
       <label for="videoInput" class="btn btn-small">+ IMPORT</label>
-      <input type="file" id="videoInput" accept="video/*" multiple hidden>
+      <input type="file" id="videoInput" accept="video/*,audio/*,image/*" multiple hidden>
     </div>
     <div class="panel-body" id="mediaList">
-      <p class="empty">No media yet.<br>Click + IMPORT to add a video.</p>
+      <p class="empty">No media yet.<br>Click + IMPORT to add videos, music or photos.</p>
     </div>
   </aside>
 
@@ -127,6 +127,11 @@
       <div id="mediaProps" hidden>
         <p class="section-title" id="mediaTitle"></p>
         <p class="hint" id="mediaInfo"></p>
+        <div id="speedControls">
+          <p class="section-title">SPEED</p>
+          <div class="crush-presets speed-buttons" id="speedButtons"></div>
+          <p class="hint">Changes the video and its sound together. Clips after it move to make room.</p>
+        </div>
         <p class="hint" id="videoHint">To change the volume, select its audio clip on the A1 track.</p>
         <div id="videoFxControls">
           <p class="section-title">VIDEO FX</p>
@@ -155,6 +160,25 @@
             <span class="prop-value" data-mlabel="fxVhs"></span>
           </div>
           <input type="range" class="range-input" data-mprop="fxVhs" min="0" max="100" step="5">
+          <p class="section-title">TRANSITIONS</p>
+          <div class="prop-row">
+            <span>In (start)</span>
+            <select class="select-input" data-mprop="transIn" data-transitions></select>
+          </div>
+          <div class="prop-row">
+            <span>In length</span>
+            <span class="prop-value" data-mlabel="transInDur"></span>
+          </div>
+          <input type="range" class="range-input" data-mprop="transInDur" min="0.1" max="2" step="0.1">
+          <div class="prop-row">
+            <span>Out (end)</span>
+            <select class="select-input" data-mprop="transOut" data-transitions></select>
+          </div>
+          <div class="prop-row">
+            <span>Out length</span>
+            <span class="prop-value" data-mlabel="transOutDur"></span>
+          </div>
+          <input type="range" class="range-input" data-mprop="transOutDur" min="0.1" max="2" step="0.1">
           <button class="btn btn-small" id="fxReset">NO EFFECTS</button>
           <div id="linkedSound">
             <p class="section-title">SOUND</p>
@@ -446,6 +470,7 @@
         <div class="track-label" id="videoLabel" data-track="video">V1 VIDEO</div>
         <div class="track-label" id="audioLabel" data-track="audio">A1 AUDIO</div>
         <div class="track-label track-voice" id="voiceLabel" data-track="voice">A2 VOICE</div>
+        <div class="track-label track-voice" id="musicLabel" data-track="music">A3 MUSIC</div>
       </div>
       <!-- trackArea yatay kaydırılır; içindeki trackContent zoom'a göre genişler -->
       <div class="track-area" id="trackArea">
@@ -455,6 +480,7 @@
           <div class="track" id="videoTrack"></div>
           <div class="track" id="audioTrack"></div>
           <div class="track track-voice" id="voiceTrack"></div>
+          <div class="track track-voice" id="musicTrack"></div>
           <div class="playhead" id="playhead"></div>
           <div class="snap-line" id="snapLine" hidden></div>
         </div>

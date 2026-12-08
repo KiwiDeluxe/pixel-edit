@@ -208,6 +208,16 @@ const transcribe = async ({ audioPath, cacheDir, model, cached, language }) => {
 };
 
 process.parentPort.on('message', async ({ data }) => {
+  if (data.type === 'ping') {
+    // paket testi: yapay zeka kütüphanesi bu kurulumda yükleniyor mu?
+    try {
+      require('@huggingface/transformers');
+      post({ type: 'pong', ok: true });
+    } catch (error) {
+      post({ type: 'pong', ok: false, message: error.message });
+    }
+    return;
+  }
   if (data.type !== 'transcribe') return;
   try {
     const result = await transcribe(data);

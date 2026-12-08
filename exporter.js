@@ -75,6 +75,27 @@ const probeSource = async (sourcePath) => {
   - Ses: timeline boyunca sessizlik. Her ses klibi kesilip (atrim) yerine geciktirilerek (adelay)
     sessizlikle karıştırılıyor (amix).
 */
+// atempo tek seferde 0.5-2 arası güvenli: 0.25x = 0.5 x 0.5, 4x = 2 x 2
+const atempoChain = (speed) => {
+  if (!speed || Math.abs(speed - 1) < 1e-6) return '';
+  const parts = [];
+  let s = speed;
+  while (s > 2) {
+    parts.push(2);
+    s /= 2;
+  }
+  while (s < 0.5) {
+    parts.push(0.5);
+    s /= 0.5;
+  }
+  parts.push(s);
+  return parts.map((p) => `atempo=${p.toFixed(5)},`).join('');
+};
+
+// FFmpeg girdisi: fotoğraf döngülü tek kare (export kare hızında), diğerleri normal dosya
+const inputArgs = (source, fps) =>
+  source.kind === 'image' ? ['-loop', '1', '-framerate', String(fps || 30), '-i', source.path] : ['-i', source.path];
+
 // Ses klibinin seviyesi ve fade'leri: volume=1.5 (= %150), afade=t=in (başta), afade=t=out (sonda)
 const audioAdjust = (clip, len) => {
   let chain = '';
@@ -112,7 +133,7 @@ const crushSamples = (data, channels, sampleRate, { bits, rate, mix }) => {
 
 // Efektli klibin sesini kaynaktan çıkar, işle, ham dosya olarak yaz (export'ta ayrı girdi olur)
 const prerenderCrush = async (sourcePath, clip, outPath) => {
-  const len = clip.end - clip.start;
+  const len = (clip.end - clip.start) * (clip.speed || 1); // kaynaktaki uzunluk
   const { code } = await runFfmpeg([
     '-hide_banner', '-y', '-ss', num(clip.in), '-t', num(len), '-i', sourcePath,
     '-vn', '-ac', '2', '-ar', '48000', '-f', 'f32le', outPath
@@ -130,15 +151,22 @@ const prerenderCrush = async (sourcePath, clip, outPath) => {
   kayıpsız (ffv1) ara dosyaya yazılır; export'ta klibin kaynağı bu dosya olur.
   çöz (FFmpeg, proje boyutuna sığdırılmış RGBA kareler) -> işle (JS) -> kodla (FFmpeg)
 */
-const prerenderVideoFx = (sourcePath, clip, job, outPath, onFrame) =>
+const prerenderVideoFx = (source, clip, job, outPath, onFrame) =>
   new Promise((resolve) => {
     const W = job.width;
     const H = job.height;
     const fps = job.fps || 30;
     const len = clip.end - clip.start;
+    const isImage = source.kind === 'image';
+    const speed = isImage ? 1 : clip.speed || 1;
+    // fotoğraf: döngülü tek kare; video: kaynaktan len x hız saniye, zaman damgaları hıza bölünür
+    const input = isImage
+      ? ['-loop', '1', '-framerate', String(fps), '-t', num(len), '-i', source.path]
+      : ['-ss', num(clip.in), '-t', num(len * speed), '-i', source.path];
     const decoder = spawn(ffmpegPath, [
-      '-hide_banner', '-ss', num(clip.in), '-t', num(len), '-i', sourcePath, '-an',
-      '-vf', `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${fps}`,
+      '-hide_banner', ...input, '-an',
+      '-vf', `${speed !== 1 ? `setpts=(PTS-STARTPTS)/${speed},` : ''}scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${fps}`,
+      '-frames:v', String(Math.round(len * fps)),
       '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'
     ]);
     const encoder = spawn(ffmpegPath, [
@@ -163,7 +191,7 @@ const prerenderVideoFx = (sourcePath, clip, job, outPath, onFrame) =>
         if (filled === frameSize) {
           // karenin timeline'daki anı (gürültü/VHS şeridi önizlemedekiyle aynı ana göre)
           ctx.time = clip.start + index / fps;
-          VideoFX.apply(frame, W, H, clip.fx, ctx);
+          VideoFX.apply(frame, W, H, VideoFX.resolve(clip.fx, index / fps, len), ctx); // geçişler o kareye göre
           if (!encoder.stdin.write(frame)) {
             decoder.stdout.pause();
             encoder.stdin.once('drain', () => decoder.stdout.resume());
@@ -196,12 +224,17 @@ const buildFilters = (job, probes) => {
 
   job.videoClips.forEach((clip, i) => {
     const len = clip.end - clip.start;
-    // VIDEO FX'li klip önceden işlendi: ayrı girdi, zaten kesilmiş (baştan başlar)
-    const input = clip.prerendered != null ? clip.prerendered : inputOf.get(clip.sourceId);
-    const from = clip.prerendered != null ? 0 : clip.in;
+    const source = job.sources[inputOf.get(clip.sourceId)] || {};
+    // VIDEO FX'li klip önceden işlendi: ayrı girdi, zaten kesilmiş ve hızı uygulanmış (baştan başlar)
+    // fotoğraf: döngülü tek kare, baştan kesilir. Hız: kaynaktan len x hız saniye alınır, zaman damgaları hıza bölünür
+    const pre = clip.prerendered != null;
+    const input = pre ? clip.prerendered : inputOf.get(clip.sourceId);
+    const speed = pre || source.kind === 'image' ? 1 : clip.speed || 1;
+    const from = pre || source.kind === 'image' ? 0 : clip.in;
+    const pts = speed !== 1 ? `(PTS-STARTPTS)/${speed}` : 'PTS-STARTPTS';
     filters.push(
-      `[${input}:v]trim=start=${num(from)}:end=${num(from + len)},` +
-        `setpts=PTS-STARTPTS+${num(clip.start)}/TB,` +
+      `[${input}:v]trim=start=${num(from)}:end=${num(from + len * speed)},` +
+        `setpts=${pts}+${num(clip.start)}/TB,` +
         `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1[v${i}]`
     );
     filters.push(`[${current}][v${i}]overlay=eof_action=pass[vb${i}]`);
@@ -242,11 +275,13 @@ const buildAudioFilters = (job, probes) => {
     const len = clip.end - clip.start;
     const delayMs = Math.round(clip.start * 1000);
     // 8-bit efektli klipler önceden işlenip ayrı girdi oldu (zaten kesilmiş: baştan başlar)
+    // hız: kaynaktan len x hız saniye alınır, atempo ile (perde korunarak) timeline süresine sıkıştırılır
+    const speed = clip.speed || 1;
     const source = clip.prerendered != null
-      ? `[${clip.prerendered}:a]atrim=end=${num(len)},asetpts=PTS-STARTPTS,`
-      : `[${inputOf.get(clip.sourceId)}:a]atrim=start=${num(clip.in)}:end=${num(clip.in + len)},asetpts=PTS-STARTPTS,`;
+      ? `[${clip.prerendered}:a]atrim=end=${num(len * speed)},asetpts=PTS-STARTPTS,`
+      : `[${inputOf.get(clip.sourceId)}:a]atrim=start=${num(clip.in)}:end=${num(clip.in + len * speed)},asetpts=PTS-STARTPTS,`;
     filters.push(
-      source +
+      source + atempoChain(speed) +
         audioAdjust(clip, len) +
         `aresample=48000,aformat=channel_layouts=stereo,adelay=${delayMs}:all=1[a${i}]`
     );
@@ -273,7 +308,7 @@ const renderAudioMix = async (job, outPath) => {
   }
   const { code, log } = await runFfmpeg([
     '-hide_banner', '-y',
-    ...job.sources.flatMap((source) => ['-i', source.path]),
+    ...job.sources.flatMap((source) => inputArgs(source, 30)),
     '-filter_complex', buildAudioFilters(job, probes).join(';'),
     '-map', '[aout]', '-t', num(job.duration),
     '-ac', '1', '-ar', '16000', '-f', 'f32le', outPath
@@ -335,7 +370,7 @@ const exportVideo = async (job, onProgress) => {
     for (let k = 0; k < fxClips.length; k++) {
       const clip = fxClips[k];
       const fxPath = path.join(tempDir, `fx_${k}.mkv`);
-      const ok = await prerenderVideoFx(job.sources[inputOf.get(clip.sourceId)].path, clip, job, fxPath, (p) => {
+      const ok = await prerenderVideoFx(job.sources[inputOf.get(clip.sourceId)], clip, job, fxPath, (p) => {
         onProgress((fxShare * (k + Math.min(1, p))) / fxClips.length);
       });
       if (cancelled) return { ok: false, cancelled: true };
@@ -346,7 +381,7 @@ const exportVideo = async (job, onProgress) => {
 
     const args = [
       '-hide_banner', '-y',
-      ...job.sources.flatMap((source) => ['-i', source.path]),
+      ...job.sources.flatMap((source) => inputArgs(source, job.fps)),
       ...textInputs,
       ...crushInputs,
       ...fxInputs,

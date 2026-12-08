@@ -389,7 +389,8 @@ h2 {
 }
 
 /* her kaynağın videosu çerçeveyi doldurur; farklı oranlı videolar siyah kenarlıkla sığar */
-.frame video {
+.frame video,
+.frame .frame-image {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -777,6 +778,34 @@ body.row-resizing * {
   font-size: 15px;
   background-color: color-mix(in srgb, var(--accent2) 55%, var(--accent));
   background-image: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.22) 0 2px, transparent 2px 4px);
+}
+
+/* A3 MUSIC: ses dosyaları */
+.clip-music {
+  bottom: auto;
+  border-width: 2px;
+  font-size: 15px;
+  background-color: color-mix(in srgb, var(--accent2) 45%, #ffd24a);
+  background-image: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.22) 0 2px, transparent 2px 4px);
+}
+
+.clip-music.has-canvas {
+  background-image: none;
+}
+
+/* medya listesinde müzik: nota simgesi */
+.media-music .media-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30px;
+  color: #000000;
+  background: color-mix(in srgb, var(--accent2) 45%, #ffd24a);
+}
+
+.media-image .media-thumb {
+  background-size: cover;
+  background-position: center;
 }
 
 .clip-voice.has-canvas {
@@ -1471,6 +1500,10 @@ body.moving-panel * {
 #mediaProps .hint + div > .section-title:first-child,
 #mediaProps .hint + .section-title {
   margin-top: 14px;
+}
+
+.speed-buttons {
+  grid-template-columns: repeat(6, 1fr);
 }
 
 #fxReset {

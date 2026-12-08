@@ -35,7 +35,11 @@ const createMediaItem = (src) => {
   `;
   // dosya adı kullanıcıdan geliyor: HTML olarak yorumlanmasın
   item.querySelector('.media-name').textContent = src.name;
-  item.querySelector('.media-meta').textContent = `${formatDuration(src.duration)}  ·  ${src.width}x${src.height}`;
+  item.querySelector('.media-meta').textContent =
+    src.kind === 'music' ? `${formatDuration(src.duration)}  ·  AUDIO`
+      : src.kind === 'image' ? `PHOTO  ·  ${src.width}x${src.height}`
+        : `${formatDuration(src.duration)}  ·  ${src.width}x${src.height}`;
+  if (src.kind) item.classList.add(`media-${src.kind}`);
 
   item.addEventListener('dragstart', (e) => {
     e.dataTransfer.setData('application/x-pixel-source', String(src.id));
@@ -64,7 +68,7 @@ const refreshMediaEmpty = () => {
   if (!anyVisible && !empty) {
     empty = document.createElement('p');
     empty.classList.add('empty');
-    empty.innerHTML = 'No media yet.<br>Click + IMPORT to add videos.';
+    empty.innerHTML = 'No media yet.<br>Click + IMPORT to add videos, music or photos.';
     mediaList.prepend(empty);
   } else if (anyVisible && empty) {
     empty.remove();
@@ -98,8 +102,17 @@ const removeSource = (src) => {
   shapes.forEach((shape) => shatterFx(shape.rect, shape.color));
 };
 
-// Videodan küçük bir kare yakalayıp medya listesinde göster
+// Videodan küçük bir kare yakalayıp medya listesinde göster (müzik: nota simgesi, fotoğraf: kendisi)
 const makeThumbnail = (src) => {
+  const thumb = src.item.querySelector('.media-thumb');
+  if (src.kind === 'music') {
+    thumb.textContent = '♪';
+    return;
+  }
+  if (src.kind === 'image') {
+    thumb.style.backgroundImage = `url("${src.url}")`;
+    return;
+  }
   const probe = document.createElement('video');
   probe.muted = true;
   probe.preload = 'auto';
@@ -123,35 +136,71 @@ const makeThumbnail = (src) => {
 };
 
 // Bir video dosyasını kaynak olarak yükle; süresi ve boyutu belli olunca biter (Promise)
-// kind: 'voice' = yapay zeka sesi (sadece ses; medya listesinde görünmez, A2 VOICE kanalında kullanılır)
+/*
+  Kaynak türleri (src.kind):
+  - (yok)   video: kendi <video> + <audio>'su, V1 + A1 kanalına video ve ses klibi
+  - 'music' ses dosyası (mp3, wav...): sadece <audio>, A3 MUSIC kanalında (üst üste gelebilir)
+  - 'image' fotoğraf (png, jpg...): <img>, V1 kanalında "video" klibi gibi (varsayılan 5 sn, istediğin kadar uzar)
+  - 'voice' yapay zeka sesi: sadece <audio>, A2 VOICE kanalında, medya listesinde görünmez
+*/
+const AUDIO_KINDS = ['voice', 'music']; // kendi kanalında, şeritli, aynı anda çalabilen sesler
+const IMAGE_SECONDS = 5;                 // fotoğraf ilk eklenince kaç saniye
+const IMAGE_SOURCE_SECONDS = 36000;      // fotoğrafın "kaynak süresi": pratikte sınırsız uzatılabilir
+
+// Dosya adından tür: ses / fotoğraf / video
+const kindOfFile = (name, mime = '') => {
+  if (/^audio\//.test(mime) || /\.(mp3|wav|m4a|aac|ogg|oga|flac|opus|aiff?)$/i.test(name)) return 'music';
+  if (/^image\//.test(mime) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(name)) return 'image';
+  return undefined;
+};
+
 const loadSource = ({ id, name, path, url, kind }) =>
   new Promise((resolve, reject) => {
-    const isVoice = kind === 'voice';
+    const fail = () => reject(new Error(`Cannot load "${name}"`));
+
+    if (kind === 'image') {
+      const img = document.createElement('img');
+      img.classList.add('frame-image');
+      img.draggable = false;
+      const src = { id, name, path, url, kind, video: img, audio: null, duration: IMAGE_SOURCE_SECONDS, width: 0, height: 0, item: null, gain: null };
+      img.addEventListener('load', () => {
+        src.width = img.naturalWidth;
+        src.height = img.naturalHeight;
+        img.style.visibility = 'hidden';
+        document.querySelector('#frame').prepend(img);
+        resolve(src);
+      }, { once: true });
+      img.addEventListener('error', fail, { once: true });
+      img.src = url;
+      return;
+    }
+
+    const audioOnly = AUDIO_KINDS.includes(kind);
     const video = document.createElement('video');
     video.muted = true; // ses ayrı elemandan çalıyor
     video.preload = 'auto';
-    if (!isVoice) video.src = url;
+    if (!audioOnly) video.src = url;
 
     const audio = document.createElement('audio');
     audio.preload = 'auto';
     audio.src = url;
 
     const src = { id, name, path, url, video, audio, duration: 0, width: 0, height: 0, item: null, gain: null };
-    if (isVoice) src.kind = 'voice';
+    if (kind) src.kind = kind;
     connectAudio(src);
 
     const finish = () => {
-      src.duration = isVoice ? audio.duration : video.duration;
+      src.duration = audioOnly ? audio.duration : video.duration;
       src.width = video.videoWidth;
       src.height = video.videoHeight;
-      if (!isVoice) document.querySelector('#frame').prepend(video);
+      if (!audioOnly) document.querySelector('#frame').prepend(video);
       document.querySelector('#frame').appendChild(audio);
       resolve(src);
     };
 
-    if (isVoice) {
+    if (audioOnly) {
       audio.addEventListener('loadedmetadata', finish, { once: true });
-      audio.addEventListener('error', () => reject(new Error(`Cannot load "${name}"`)), { once: true });
+      audio.addEventListener('error', fail, { once: true });
       return;
     }
 
@@ -172,7 +221,7 @@ const loadSource = ({ id, name, path, url, kind }) =>
       video.currentTime = 1e9;
     }, { once: true });
 
-    video.addEventListener('error', () => reject(new Error(`Cannot load "${name}"`)), { once: true });
+    video.addEventListener('error', fail, { once: true });
   });
 
 // Proje çözünürlüğü: ilk eklenen videonun boyutu
@@ -202,14 +251,23 @@ const makeRoom = (type, point, len) => {
   }
 };
 
-// Kaynağın tamamını timeline'da "point" anına yerleştir (video + ses klibi)
+// Kaynağın tamamını timeline'da "point" anına yerleştir.
+// video: video + ses klibi (V1 + A1); fotoğraf: sadece V1'e 5 sn; müzik: A3 MUSIC kanalına (yer açmaya gerek yok)
 const insertSourceAt = (src, point) => {
-  const len = src.duration;
+  const isImage = src.kind === 'image';
+  const len = isImage ? IMAGE_SECONDS : src.duration;
   const added = [];
   record(() => {
-    ['video', 'audio'].forEach((type) => {
+    if (src.kind === 'music') {
+      const clip = { id: nextId++, type: 'music', sourceId: src.id, start: point, end: point + len, in: 0, ...AUDIO_DEFAULTS };
+      added.push(clip.id);
+      mediaClips.push(clip);
+      return;
+    }
+    (isImage ? ['video'] : ['video', 'audio']).forEach((type) => {
       makeRoom(type, point, len);
-      const clip = { id: nextId++, type, sourceId: src.id, start: point, end: point + len, in: 0 };
+      // fotoğrafın "in"i ortada: kenarından iki yöne de uzatılabilsin (export'ta fotoğraf için kullanılmaz)
+      const clip = { id: nextId++, type, sourceId: src.id, start: point, end: point + len, in: isImage ? IMAGE_SOURCE_SECONDS / 2 : 0 };
       added.push(clip.id);
       mediaClips.push(type === 'audio' ? { ...clip, ...AUDIO_DEFAULTS } : clip);
     });
@@ -229,20 +287,23 @@ const insertSourceAt = (src, point) => {
   }, LAND_MS * 0.55);
 };
 
-// Timeline'ın sonuna ekle
+// Timeline'ın sonuna ekle (müzik: müzik kanalının sonuna, video/fotoğraf: görüntü kanallarının sonuna)
 const appendSource = (src) => {
-  const ends = mediaClips.map((c) => c.end);
+  const types = src.kind === 'music' ? ['music'] : ['video', 'audio'];
+  const ends = mediaClips.filter((c) => types.includes(c.type)).map((c) => c.end);
   insertSourceAt(src, ends.length ? Math.max(...ends) : 0);
 };
 
-// Bir videoyu kaynak yap, listeye koy, timeline'ın sonuna ekle
-const importSource = async ({ name, path, url }) => {
+// Bir dosyayı kaynak yap, listeye koy, timeline'ın sonuna ekle
+const importSource = async ({ name, path, url, kind = kindOfFile(name) }) => {
   setStatus(`LOADING: ${name}`);
   try {
-    const src = await loadSource({ id: nextSourceId++, name, path, url });
+    const src = await loadSource({ id: nextSourceId++, name, path, url, kind });
     sources.push(src);
     if (!isReady()) {
-      setResolution(src.width, src.height); // ilk video projenin boyutunu belirler
+      // ilk video projenin boyutunu belirler; ilk eklenen fotoğrafsa onun oranı, müzikse 1080p
+      if (kind === 'music') setResolution(1920, 1080);
+      else setResolution(src.width - (src.width % 2), src.height - (src.height % 2));
       startTimeline();
     }
     createMediaItem(src);
@@ -261,7 +322,8 @@ const importFile = (file) =>
   importSource({
     name: file.name,
     path: window.pixelEdit ? window.pixelEdit.getFilePath(file) : '',
-    url: URL.createObjectURL(file)
+    url: URL.createObjectURL(file),
+    kind: kindOfFile(file.name, file.type)
   });
 
 const initMedia = () => {

@@ -216,4 +216,19 @@ const cancel = () => {
   if (worker) worker.kill();
 };
 
-module.exports = { speak, cancel, modelStatus, MODELS, KOKORO_VOICES };
+// Paket testi: motor süreci açılıp kütüphanelerini yükleyebiliyor mu?
+const ping = () =>
+  new Promise((resolve) => {
+    const proc = getWorker();
+    const timer = setTimeout(() => resolve({ ok: false, message: 'timeout' }), 60000);
+    const onMessage = (message) => {
+      if (message.type !== 'pong') return;
+      clearTimeout(timer);
+      proc.off('message', onMessage);
+      resolve(message);
+    };
+    proc.on('message', onMessage);
+    proc.postMessage({ type: 'ping' });
+  });
+
+module.exports = { speak, cancel, modelStatus, ping, MODELS, KOKORO_VOICES };

@@ -21,13 +21,18 @@ const fillMediaInspector = (clip) => {
   }
   const src = getSource(clip.sourceId);
   const isVoice = clip.type === 'voice';
-  const isAudio = clip.type === 'audio' || isVoice;
-  panel.querySelector('#mediaTitle').textContent = isVoice ? 'AI VOICE CLIP' : `${clip.type.toUpperCase()} · ${src ? src.name : '?'}`;
-  panel.querySelector('#mediaInfo').textContent = isVoice
+  const isAudio = clip.type === 'audio' || isVoice || clip.type === 'music';
+  const isImage = src && src.kind === 'image';
+  const kind = isImage ? 'PHOTO' : clip.type.toUpperCase();
+  panel.querySelector('#mediaTitle').textContent = isVoice ? 'AI VOICE CLIP' : `${kind} · ${src ? src.name : '?'}`;
+  panel.querySelector('#mediaInfo').textContent = isVoice || isImage
     ? `Length ${(clip.end - clip.start).toFixed(1)}s`
-    : `Length ${(clip.end - clip.start).toFixed(1)}s  ·  from ${clip.in.toFixed(1)}s of the video`;
+    : `Length ${(clip.end - clip.start).toFixed(1)}s  ·  from ${clip.in.toFixed(1)}s of the ${clip.type === 'music' ? 'file' : 'video'}`;
   panel.querySelector('#audioControls').hidden = !isAudio;
-  panel.querySelector('#videoHint').hidden = isAudio;
+  panel.querySelector('#videoHint').hidden = isAudio || isImage;
+  // hız: sadece video ve videonun ses klipleri (fotoğraf, müzik, yapay zeka sesi hariç)
+  panel.querySelector('#speedControls').hidden = isImage || !(clip.type === 'video' || clip.type === 'audio');
+  panel.querySelectorAll('#speedButtons button').forEach((b) => b.classList.toggle('active', Number(b.dataset.speed) === clipSpeed(clip)));
   panel.querySelector('#videoFxControls').hidden = isAudio;
   if (!isAudio) {
     fillVideoFxInspector(panel, clip);
@@ -66,6 +71,48 @@ const fillMediaInspector = (clip) => {
   });
 };
 
+/* --- KLİP HIZI --- */
+const SPEEDS = [0.25, 0.5, 1, 1.5, 2, 4];
+
+// Videonun ses klibi / sesin video klibi (aynı kaynak, aynı başlangıç ve kaynak anı)
+const linkedPartner = (clip) => {
+  const other = clip.type === 'video' ? 'audio' : clip.type === 'audio' ? 'video' : null;
+  return other ? mediaClips.find((c) => c.type === other && c.sourceId === clip.sourceId &&
+    Math.abs(c.start - clip.start) < 1e-6 && Math.abs(c.in - clip.in) < 1e-6) || null : null;
+};
+
+// Hızı değiştir: klip (ve eşi) uzar/kısalır, aynı kanallarda arkasındaki klipler kayar (boşluk/çakışma olmasın)
+const setClipSpeed = (clip, speed) => {
+  const old = clipSpeed(clip);
+  if (Math.abs(speed - old) < 1e-6) return;
+  const src = getSource(clip.sourceId);
+  const len = clip.end - clip.start;
+  const newLen = Math.max(MIN_CLIP_LEN, Math.min((len * old) / speed, (src.duration - clip.in) / speed));
+  const group = [clip, linkedPartner(clip)].filter(Boolean);
+  const tracks = group.map((c) => c.type);
+  const delta = newLen - len;
+  const oldEnd = clip.end;
+  record(() => {
+    mediaClips.forEach((c) => {
+      if (!group.includes(c) && tracks.includes(c.type) && c.start >= oldEnd - 1e-6) {
+        c.start += delta;
+        c.end += delta;
+      }
+    });
+    group.forEach((c) => {
+      c.speed = speed;
+      c.end = c.start + newLen;
+      if (c.fadeIn) c.fadeIn = Math.min(c.fadeIn, newLen);
+      if (c.fadeOut) c.fadeOut = Math.min(c.fadeOut, newLen);
+    });
+  });
+  buildTracks();
+  fillInspector();
+  syncMedia(true);
+  setStatus(`SPEED ${speed}x`);
+  playSound('click');
+};
+
 // Video klibiyle aynı anda başlayan, aynı kaynaktan gelen ses klibi (videonun kendi sesi)
 const linkedAudioClip = (clip) =>
   mediaClips.find((c) => c.type === 'audio' && c.sourceId === clip.sourceId &&
@@ -81,9 +128,13 @@ const fillVideoFxInspector = (panel, clip) => {
   panel.querySelector('[data-mlabel="fxCrt"]').textContent = props.fxCrt ? props.fxCrt + '%' : 'OFF';
   panel.querySelector('[data-mlabel="fxVhs"]').textContent = props.fxVhs ? props.fxVhs + '%' : 'OFF';
   panel.querySelector('[data-mprop="fxDither"]').disabled = props.fxPalette === 'none';
+  panel.querySelector('[data-mlabel="transInDur"]').textContent = Number(props.transInDur).toFixed(1) + 's';
+  panel.querySelector('[data-mlabel="transOutDur"]').textContent = Number(props.transOutDur).toFixed(1) + 's';
+  panel.querySelector('[data-mprop="transInDur"]').disabled = props.transIn === 'none';
+  panel.querySelector('[data-mprop="transOutDur"]').disabled = props.transOut === 'none';
   panel.querySelectorAll('#fxPresets button').forEach((b) => {
-    const preset = VideoFX.PRESETS[b.dataset.preset];
-    b.classList.toggle('active', Object.keys(VideoFX.DEFAULTS).every((k) => preset[k] === props[k]));
+    const { label, ...preset } = VideoFX.PRESETS[b.dataset.preset];
+    b.classList.toggle('active', Object.keys(preset).every((k) => preset[k] === props[k]));
   });
   const audio = linkedAudioClip(clip);
   panel.querySelector('#linkedSound').hidden = !audio;
@@ -400,6 +451,18 @@ const initText = () => {
     });
   });
 
+  // hız düğmeleri
+  SPEEDS.forEach((speed) => {
+    const button = document.createElement('button');
+    button.dataset.speed = speed;
+    button.textContent = `${speed}x`;
+    button.addEventListener('click', () => {
+      const clip = mediaClips.find((c) => c.id === selectedId);
+      if (clip) setClipSpeed(clip, speed);
+    });
+    document.querySelector('#speedButtons').appendChild(button);
+  });
+
   // 8-bit hazır ayar düğmeleri
   Object.entries(CRUSH_PRESETS).forEach(([key, preset]) => {
     const button = document.createElement('button');
@@ -420,6 +483,16 @@ const initText = () => {
       playSound('theme');
     });
     document.querySelector('#crushPresets').appendChild(button);
+  });
+
+  // geçiş listeleri
+  document.querySelectorAll('[data-transitions]').forEach((select) => {
+    Object.entries(VideoFX.TRANSITIONS).forEach(([value, label]) => {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      select.appendChild(option);
+    });
   });
 
   // VIDEO FX: palet listesi, hazır görünümler, sıfırla

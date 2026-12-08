@@ -1,11 +1,14 @@
 {
   "name": "pixel-edit",
   "version": "1.0.0",
-  "description": "",
+  "description": "Pixel / retro themed video editor with AI subtitles and voices",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "electron tests/run.js"
+    "test": "electron tests/run.js",
+    "dist": "electron-builder --mac dmg",
+    "dist:check": "PIXEL_EDIT_SMOKE=1 \"dist/mac/Pixel Edit.app/Contents/MacOS/Pixel Edit\"",
+    "icon": "node scripts/make-icon.js"
   },
   "keywords": [],
   "author": "",
@@ -13,7 +16,6 @@
   "type": "commonjs",
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
-    "electron": "^45.6.1",
     "ffmpeg-static": "^5.3.0",
     "onnxruntime-node": "1.23.2",
     "phonemizer": "1.2.1"
@@ -26,5 +28,50 @@
   "overrides": {
     "onnxruntime-node": "1.23.2",
     "adm-zip": "0.6.1"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "productName": "Pixel Edit",
+  "build": {
+    "appId": "com.pixeledit.app",
+    "productName": "Pixel Edit",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "**/*",
+      "!tests/**",
+      "!voice-samples/**",
+      "!dist/**",
+      "!scripts/**",
+      "!CLAUDE.md",
+      "!node_modules/onnxruntime-web/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/linux/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/win32/**"
+    ],
+    "asarUnpack": [
+      "node_modules/ffmpeg-static/**",
+      "node_modules/onnxruntime-node/**",
+      "node_modules/sharp/**",
+      "node_modules/@img/**"
+    ],
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.video",
+      "identity": null
+    },
+    "dmg": {
+      "title": "Pixel Edit"
+    }
   }
 }

@@ -7,7 +7,12 @@
   Rastgelelik hash() ile: aynı an = aynı gürültü (önizleme = export).
 */
 const VideoFX = (() => {
-  const DEFAULTS = { fxPixelate: 0, fxPalette: 'none', fxDither: 50, fxCrt: 0, fxVhs: 0 };
+  const DEFAULTS = {
+    fxPixelate: 0, fxPalette: 'none', fxDither: 50, fxCrt: 0, fxVhs: 0,
+    // GEÇİŞLER: klibin başında (in) ve sonunda (out), süre saniye
+    transIn: 'none', transInDur: 0.6, transOut: 'none', transOutDur: 0.6
+  };
+  const TRANSITIONS = { none: 'NONE', fade: 'FADE', pixel: 'PIXEL', dissolve: 'DISSOLVE', wipe: 'WIPE' };
 
   // Retro renk paletleri
   const hex = (list) => list.map((h) => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]);
@@ -29,8 +34,40 @@ const VideoFX = (() => {
     mono: { label: '1-BIT', colors: hex(['000000', 'ffffff']) }
   };
 
-  const isActive = (fx) =>
-    !!fx && (fx.fxPixelate > 0 || (fx.fxPalette && fx.fxPalette !== 'none' && PALETTES[fx.fxPalette]) || fx.fxCrt > 0 || fx.fxVhs > 0);
+  const hasTransition = (fx) => !!fx && ((fx.transIn && fx.transIn !== 'none') || (fx.transOut && fx.transOut !== 'none'));
+  const isVisual = (fx) =>
+    !!fx && (fx.fxPixelate > 0 || (fx.fxPalette && fx.fxPalette !== 'none' && PALETTES[fx.fxPalette]) || fx.fxCrt > 0 ||
+      fx.fxVhs > 0 || (fx.fxFade != null && fx.fxFade < 1) || !!fx.fxMask);
+  // klipte herhangi bir efekt ya da geçiş var mı (export'ta kare kare işlenecek mi)
+  const isActive = (fx) => isVisual(fx) || hasTransition(fx);
+
+  /*
+    Klibin içindeki "local" saniyede (len = klip uzunluğu) geçişlerin etkisini hesapla.
+    Dönüş: geçişleri çözülmüş efekt ayarı (fxFade: parlaklık 0-1, fxMask: { type, p } blok maskesi).
+    p = geçişin ilerlemesi: 0 = tamamen gizli, 1 = tamamen görünür
+  */
+  const resolve = (fx, local, len) => {
+    const out = { ...fx, transIn: 'none', transOut: 'none', fxFade: 1, fxMask: null };
+    const step = (type, dur, u) => {
+      if (!type || type === 'none' || !(dur > 0) || u >= dur) return;
+      const p = Math.max(0, Math.min(1, u / dur));
+      if (type === 'fade') out.fxFade *= p * p * (3 - 2 * p); // yumuşak
+      if (type === 'pixel') {
+        out.fxPixelate = Math.max(out.fxPixelate || 0, Math.round((1 - p) * 100));
+        if (p < 0.25) out.fxFade *= p / 0.25; // en sonda kararır
+      }
+      if (type === 'dissolve' || type === 'wipe') {
+        if (!out.fxMask || p < out.fxMask.p) out.fxMask = { type, p };
+      }
+    };
+    step(fx.transIn, fx.transInDur, local);
+    step(fx.transOut, fx.transOutDur, len - local);
+    if (out.fxFade >= 1) out.fxFade = null;
+    return out;
+  };
+
+  // klibin efekt alanlarını ayıkla (export'a giden)
+  const pick = (clip) => Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, clip[k] == null ? DEFAULTS[k] : clip[k]]));
 
   // 0-100 -> blok boyu (proje pikseli). Üstel: 1 -> ~2px, 100 -> kısa kenarın 1/12'si (720p'de 60px)
   const blockSize = (amount, shortSide) => (amount > 0 ? 2 * Math.pow(shortSide / 24, amount / 100) : 0);
@@ -119,7 +156,7 @@ const VideoFX = (() => {
     ctx: { projectWidth, projectHeight, time (timeline saniyesi) }
   */
   const apply = (data, w, h, fx, ctx) => {
-    if (!isActive(fx)) return data;
+    if (!isVisual(fx)) return data;
     const s = w / ctx.projectWidth; // bu çözünürlükte 1 proje pikseli kaç piksel
     const shortSide = Math.min(ctx.projectWidth, ctx.projectHeight);
     const palette = fx.fxPalette && fx.fxPalette !== 'none' ? PALETTES[fx.fxPalette] : null;
@@ -274,6 +311,40 @@ const VideoFX = (() => {
         }
       }
     }
+    // 5. GEÇİŞ: kararma ve pikselli blok maskesi (8 proje pikseli bloklar)
+    if (fx.fxFade != null && fx.fxFade < 1) {
+      const k = Math.max(0, fx.fxFade);
+      for (let i = 0; i < data.length; i += 4) {
+        data[i] *= k;
+        data[i + 1] *= k;
+        data[i + 2] *= k;
+      }
+    }
+    if (fx.fxMask) {
+      const { type, p } = fx.fxMask;
+      const block = 8 * s;
+      const cols = Math.ceil(w / block);
+      const rows = Math.ceil(h / block);
+      for (let by = 0; by < rows; by++) {
+        for (let bx = 0; bx < cols; bx++) {
+          // dissolve: her bloğun rastgele sırası; wipe: soldan sağa basamaklı çapraz
+          const order = type === 'dissolve' ? hash(bx, by, 7) : (bx + by * 0.5) / (cols + rows * 0.5);
+          if (order < p) continue; // görünür
+          const y0 = Math.floor(by * block);
+          const y1 = Math.min(h, Math.floor((by + 1) * block));
+          const x0 = Math.floor(bx * block);
+          const x1 = Math.min(w, Math.floor((bx + 1) * block));
+          for (let y = y0; y < y1; y++) {
+            for (let x = x0; x < x1; x++) {
+              const i = (y * w + x) * 4;
+              data[i] = 0;
+              data[i + 1] = 0;
+              data[i + 2] = 0;
+            }
+          }
+        }
+      }
+    }
     return data;
   };
 
@@ -285,7 +356,7 @@ const VideoFX = (() => {
     nes: { label: 'NES', fxPixelate: 40, fxPalette: 'nes', fxDither: 50, fxCrt: 0, fxVhs: 0 }
   };
 
-  return { DEFAULTS, PALETTES, PRESETS, isActive, apply, blockSize };
+  return { DEFAULTS, PALETTES, PRESETS, TRANSITIONS, isActive, isVisual, hasTransition, resolve, pick, apply, blockSize };
 })();
 
 if (typeof module !== 'undefined') module.exports = VideoFX;

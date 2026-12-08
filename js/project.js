@@ -127,7 +127,7 @@ const openProject = async (filePath) => {
     return;
   }
   sources.forEach((src) => {
-    if (src.kind !== 'voice') createMediaItem(src); // sesler medya listesinde görünmez
+    if (src.kind !== 'voice') createMediaItem(src); // yapay zeka sesleri medya listesinde görünmez
     analyzeSource(src);
   });
   nextSourceId = Math.max(1, ...sources.map((src) => src.id + 1));

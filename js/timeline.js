@@ -88,19 +88,19 @@ const makeClipEl = (clip, label, extraClass) => {
 
 /* --- KANAL YÜKSEKLİKLERİ (etiketin alt kenarından sürüklenir, çift tık = varsayılan) --- */
 // text/voice şeritli kanallar: değer ŞERİT başına; video/audio: kanalın kendisi
-const TRACK_DEFAULTS = { text: 24, video: 48, audio: 48, voice: 36 };
-const TRACK_LIMITS = { text: [16, 64], video: [28, 160], audio: [28, 160], voice: [22, 90] };
+const TRACK_DEFAULTS = { text: 24, video: 48, audio: 48, voice: 36, music: 36 };
+const TRACK_LIMITS = { text: [16, 64], video: [28, 160], audio: [28, 160], voice: [22, 90], music: [22, 90] };
 let trackHeights = { ...TRACK_DEFAULTS };
 try {
   trackHeights = { ...TRACK_DEFAULTS, ...JSON.parse(localStorage.getItem('pixelEditTrackHeights') || '{}') };
 } catch (error) {
   // bozuk ayar: varsayılanlar
 }
-const laneCounts = { text: 1, voice: 1 }; // son çizimdeki şerit sayıları (sürüklerken lazım)
+const laneCounts = { text: 1, voice: 1, music: 1 }; // son çizimdeki şerit sayıları (sürüklerken lazım)
 
 // Klibin içindeki görselin yüksekliği: kanal - üst/alt boşluk (6+6) - kenarlıklar (3+3)
 const canvasHeightFor = (type) =>
-  type === 'voice' ? Math.max(8, trackHeights.voice - 10) : Math.max(10, trackHeights[type] - 18);
+  AUDIO_KINDS.includes(type) ? Math.max(8, trackHeights[type] - 10) : Math.max(10, trackHeights[type] - 18);
 const MAX_CANVAS_W = 8000;     // çok geniş kliplerde canvas'ı sınırla (CSS ile esnetilir)
 const clipCanvasCache = new Map(); // aynı klip aynı zoom'da tekrar çizilmesin
 
@@ -113,7 +113,7 @@ const drawThumbStrip = (canvas, clip, src, cssW) => {
   const scaleX = canvas.width / cssW; // canvas pikseli / ekran pikseli
   const tileCss = Math.max(8, (H * first.width) / first.height); // karenin ekrandaki genişliği
   for (let xCss = 0; xCss < cssW; xCss += tileCss) {
-    const time = clip.in + (xCss + tileCss / 2) / timeline.pps; // bu karenin videodaki anı
+    const time = clip.in + ((xCss + tileCss / 2) / timeline.pps) * clipSpeed(clip); // bu karenin videodaki anı
     const image = images[clamp(Math.round(time / interval), 0, images.length - 1)];
     ctx.drawImage(image, Math.round(xCss * scaleX), 0, Math.ceil(tileCss * scaleX), H);
   }
@@ -128,8 +128,8 @@ const drawWaveform = (canvas, clip, src, cssW) => {
   const cssPerPx = cssW / W;
   ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
   for (let x = 0; x < W; x++) {
-    const t0 = clip.in + (x * cssPerPx) / timeline.pps;
-    const t1 = clip.in + ((x + 1) * cssPerPx) / timeline.pps;
+    const t0 = clip.in + ((x * cssPerPx) / timeline.pps) * clipSpeed(clip);
+    const t1 = clip.in + (((x + 1) * cssPerPx) / timeline.pps) * clipSpeed(clip);
     let peak = 0;
     for (let i = Math.floor(t0 * perSecond); i <= Math.ceil(t1 * perSecond) && i < peaks.length; i++) {
       if (peaks[i] > peak) peak = peaks[i];
@@ -173,7 +173,7 @@ const getClipCanvas = (clip, src) => {
 };
 
 // alçak kanalda yazılar küçülsün ki taşmasın
-const isSmallTrack = (type) => (type === 'text' || type === 'voice' ? trackHeights[type] < 22 : trackHeights[type] < 36);
+const isSmallTrack = (type) => (type === 'text' || AUDIO_KINDS.includes(type) ? trackHeights[type] < 22 : trackHeights[type] < 36);
 
 const buildMediaTrack = (type) => {
   const track = document.querySelector(type === 'video' ? '#videoTrack' : '#audioTrack');
@@ -188,7 +188,8 @@ const buildMediaTrack = (type) => {
       const name = src.name || '?';
       const volume = audioProps(clip).volume;
       const noAudio = type === 'audio' && src.peaks && !src.peaks.hasAudio;
-      let label = type === 'video' ? name : `AUDIO · ${name}${volume !== 100 ? `  ${volume}%` : ''}`;
+      const speed = clipSpeed(clip) !== 1 ? `  ${clipSpeed(clip)}x` : '';
+      let label = type === 'video' ? name + speed : `AUDIO · ${name}${speed}${volume !== 100 ? `  ${volume}%` : ''}`;
       if (noAudio) label = `NO AUDIO · ${name}`;
       const el = makeClipEl(clip, label, type === 'audio' ? 'clip-audio' : null);
       if (isSmallTrack(type)) el.classList.add('clip-small');
@@ -209,6 +210,12 @@ const buildMediaTrack = (type) => {
 
 // Yeni bir videonun dalga formunu ve karelerini arka planda çıkar (hazır oldukça timeline güncellenir)
 const analyzeSource = async (src) => {
+  if (src.kind === 'image') {
+    // fotoğraf: timeline şeridinde kendisi (ses dalgası yok)
+    src.thumbs = { interval: 1e9, images: [await createImageBitmap(src.video)] };
+    buildTracks();
+    return;
+  }
   if (!src.path || !window.pixelEdit) {
     return;
   }
@@ -219,7 +226,7 @@ const analyzeSource = async (src) => {
   });
   src.peaks = { ...peaks, max: max || 1 };
   buildTracks();
-  if (src.kind === 'voice') return; // sadece ses: kare yok
+  if (src.kind !== undefined) return; // ses ya da fotoğraf: video karesi çıkarılmaz
 
   const thumbs = await window.pixelEdit.getThumbnails(src.path, src.duration);
   const images = await Promise.all(
@@ -275,22 +282,23 @@ const buildTextTrack = () => {
   if (!document.querySelector('.tab-content[data-tab="subs"]').hidden) refreshSubsList();
 };
 
-// A2 VOICE: yapay zeka sesleri. Yazılar gibi üst üste gelebilir (şeritler), içlerinde ses dalgası
-const buildVoiceTrack = () => {
-  const track = document.querySelector('#voiceTrack');
+// A2 VOICE (yapay zeka sesleri) ve A3 MUSIC (ses dosyaları): yazılar gibi üst üste gelebilir (şeritler), içlerinde ses dalgası
+const buildFreeAudioTrack = (type) => {
+  const track = document.querySelector(`#${type}Track`);
   track.innerHTML = '';
-  const clips = mediaClips.filter((clip) => clip.type === 'voice');
+  const clips = mediaClips.filter((clip) => clip.type === type);
   const { lanes, count } = assignLanes(clips);
-  laneCounts.voice = count;
-  sizeLanedTrack(track, document.querySelector('#voiceLabel'), count, trackHeights.voice + 4, trackHeights.voice);
+  laneCounts[type] = count;
+  sizeLanedTrack(track, document.querySelector(`#${type}Label`), count, trackHeights[type] + 4, trackHeights[type]);
 
   clips.forEach((clip) => {
     const src = getSource(clip.sourceId) || {};
     const { volume, crush } = audioProps(clip);
-    const label = `${crush ? '8-BIT ' : ''}VOICE · ${(clip.voiceText || src.name || '').split('\n')[0]}` +
+    const name = type === 'voice' ? clip.voiceText || src.name || '' : src.name || '';
+    const label = `${crush ? '8-BIT ' : ''}${type === 'voice' ? 'VOICE' : 'MUSIC'} · ${name.split('\n')[0]}` +
       (volume !== 100 ? `  ${volume}%` : '');
-    const el = makeClipEl(clip, label, crush ? 'clip-voice clip-crushed' : 'clip-voice');
-    if (isSmallTrack('voice')) el.classList.add('clip-small');
+    const el = makeClipEl(clip, label, `clip-${type}${crush ? ' clip-crushed' : ''}`);
+    if (isSmallTrack(type)) el.classList.add('clip-small');
     placeInLane(el, lanes.get(clip.id), count);
     if (src.peaks && src.peaks.hasAudio) {
       el.classList.add('has-canvas');
@@ -303,7 +311,7 @@ const buildVoiceTrack = () => {
 const buildTracks = () => {
   if (!isReady()) {
     // proje yok: timeline'ı boşalt
-    ['#textTrack', '#videoTrack', '#audioTrack', '#voiceTrack', '#ruler'].forEach((sel) => {
+    ['#textTrack', '#videoTrack', '#audioTrack', '#voiceTrack', '#musicTrack', '#ruler'].forEach((sel) => {
       document.querySelector(sel).innerHTML = '';
     });
     return;
@@ -319,7 +327,8 @@ const buildTracks = () => {
   buildTextTrack();
   buildMediaTrack('video');
   buildMediaTrack('audio');
-  buildVoiceTrack();
+  buildFreeAudioTrack('voice');
+  buildFreeAudioTrack('music');
 };
 
 const selectClip = (id, { keepTab = false } = {}) => {
@@ -343,8 +352,8 @@ const splitClip = (clip, t) => {
     textClips.push(right);
   } else {
     // sağ parça, kaynağın da ileri bir noktasından başlar
-    right.in = clip.in + (t - clip.start);
-    if (clip.type === 'audio' || clip.type === 'voice') {
+    right.in = clip.in + (t - clip.start) * clipSpeed(clip);
+    if (clip.type === 'audio' || AUDIO_KINDS.includes(clip.type)) {
       right.fadeIn = 0;  // fade in baştaki parçada kalır
       clip.fadeOut = 0;  // fade out sondaki parçaya geçer
     }
@@ -634,7 +643,7 @@ const onClipMouseDown = (e, clip) => {
   let minStart = 0;
   let maxEnd = Infinity;
   // (yapay zeka sesleri hariç: onlar yazılar gibi üst üste gelebilir)
-  if (isMedia && clip.type !== 'voice') {
+  if (isMedia && !AUDIO_KINDS.includes(clip.type)) {
     mediaClips
       .filter((c) => c.type === clip.type && c !== clip)
       .forEach((c) => {
@@ -684,9 +693,10 @@ const onClipMouseDown = (e, clip) => {
       }
       let start = clamp(raw, minStart, orig.end - MIN_CLIP_LEN);
       if (isMedia) {
-        // kaynağın başından öncesi yok
-        start = Math.max(start, orig.start - orig.in);
-        clip.in = orig.in + (start - orig.start);
+        // kaynağın başından öncesi yok (hızlı klipte kaynak saniyesi = timeline saniyesi x hız)
+        const speed = clipSpeed(clip);
+        start = Math.max(start, orig.start - orig.in / speed);
+        clip.in = orig.in + (start - orig.start) * speed;
       }
       clip.start = start;
     } else {
@@ -699,7 +709,7 @@ const onClipMouseDown = (e, clip) => {
       let end = clamp(raw, orig.start + MIN_CLIP_LEN, maxEnd);
       if (isMedia) {
         // kaynağın sonundan sonrası yok
-        end = Math.min(end, orig.start + (sourceDuration - orig.in));
+        end = Math.min(end, orig.start + (sourceDuration - orig.in) / clipSpeed(clip));
       }
       clip.end = end;
     }
@@ -713,7 +723,7 @@ const onClipMouseDown = (e, clip) => {
     }
     lastSnap = snapped;
     buildTracks();
-    if (mode === 'move' && isMedia && clip.type !== 'voice') {
+    if (mode === 'move' && isMedia && !AUDIO_KINDS.includes(clip.type)) {
       // sürüklenen klip en üstte görünsün, girecek yer çizgiyle gösterilsin
       const el = [...track.children].find((child) => child.classList.contains('selected'));
       if (el) el.classList.add('dragging');
@@ -926,7 +936,8 @@ const initTimeline = () => {
       return;
     }
     e.preventDefault();
-    insertSourceAt(src, dropPoint(e.clientX));
+    // müzik: bırakılan ana (A3 MUSIC); video/fotoğraf: V1'de araya girer
+    insertSourceAt(src, src.kind === 'music' ? Math.max(0, xToTime(e.clientX)) : dropPoint(e.clientX));
     if (timeline.fit) fitZoom();
   });
 

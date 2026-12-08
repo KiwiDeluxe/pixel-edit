@@ -123,7 +123,7 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   stiller CLASSIC / WORD POP / KARAOKE (`SUB_STYLES`), SUBS listesi, "apply style to all", `karaokeColors`, `retimeWords`, `splitWords`).
   Altyazılar normal yazı klipleri: `subtitle: true`, `words: [{t, s, e}]` (klibin başına göre), karaoke: `karaoke`, `karaokeColor`. Export'ta karaoke kelime başına tek resim.
   ÖNEMLİ: onnxruntime-node package.json `overrides` ile 1.23.2'ye sabit (1.24+ Intel Mac'i desteklemiyor). adm-zip güvenlik için 0.6.1'e override.
-  Paketlemede (.dmg) onnxruntime .node dosyaları ve transcriber.js asar dışında (unpacked) olmalı.
+  Paketleme: aşağıda PAKETLEME (onnxruntime-node asar dışında; motor scriptleri asar içinde çalışıyor, smoke test doğruluyor).
 - YAPAY ZEKA SESİ (TTS) + 8-BIT SES (bitcrusher):
   Model: Supertone/supertonic-3 (ONNX, OpenRAIL, ~400 MB, revision sabit), TR+EN tek modelde, 10 ses (F1-F5, M1-M5).
   İlk kullanımda uygulama userData/models/supertonic-3'e indirir (`voice.js` downloadModel, .part -> rename, iptal edilebilir).
@@ -182,11 +182,25 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   Boyutlar proje pikseli cinsinden, rastgelelik hash ile: önizleme = export.
 - PIXELATE SOUND: ses kliplerinde tek slider `crushAmount` (0-100 -> `crushFromAmount`: 16->3 bit, 22k->2k Hz). Video seçiliyken SOUND bölümü
   aynı slider'la videonun kendi ses klibini (`linkedAudioClip`: aynı kaynak, aynı start/in) değiştirir.
+- MÜZİK + FOTOĞRAF: import ses ve resim de alır (`kindOfFile`). src.kind: yok = video, 'music' (A3 MUSIC kanalı, şeritli, `AUDIO_KINDS`
+  = voice + music: kendi <audio>'su, aynı anda çalabilir), 'image' (<img class="frame-image">, V1'de type 'video' klip, varsayılan 5 sn,
+  kaynak süresi 36000 = pratikte sınırsız, in ortada; export'ta `-loop 1 -framerate fps` girdi, trim 0'dan; VIDEO FX çalışır).
+  İlk eklenen fotoğrafsa proje boyutu onun, müzikse 1920x1080. Medya listesinde müzik ♪, fotoğraf PHOTO.
+- KLİP HIZI: `clip.speed` (0.25-4x, inspector SPEED düğmeleri, `setClipSpeed`): video + eşi ses klibi (`linkedPartner`) birlikte,
+  aynı kanallarda arkadakiler kayar. Kaynak anı = in + (t - start) x hız (`clipSpeed`); önizleme playbackRate; export video
+  setpts=(PTS-STARTPTS)/hız, ses `atempoChain` (perde korunur); bölme/kısaltma/kareler/dalga hız hesaplı.
+- GEÇİŞLER (video klibinde, VIDEO FX altında): transIn/transOut = fade/pixel/dissolve/wipe, transInDur/transOutDur. `VideoFX.resolve`
+  o anki etkiyi hesaplar (fxFade, fxMask, pixel = blok büyür); önizleme ve export (prerender) aynı kod. Klibin ortasında canvas gizli.
+- PAKETLEME: `npm run dist` -> dist/Pixel Edit-1.0.0.dmg (electron-builder, x64, imzasız: ilk açılışta sağ tık > Open).
+  asarUnpack: ffmpeg-static, onnxruntime-node, sharp, @img. Hariç: onnxruntime-web, onnxruntime-node linux/win32, tests, voice-samples.
+  `npm run dist:check` = paketlenmiş uygulamada PIXEL_EDIT_SMOKE=1 (main.js `smokeTest`: ffmpeg + ses motoru + altyazı motoru ping).
+  İkon: `npm run icon` (scripts/make-icon.js, pikselli logo -> build/icon.png). electron artık devDependencies'te.
 - Kopyala/yapıştır/çoğalt: Cmd+C / Cmd+V (playhead'e) / Cmd+D (klibin arkasına), EDIT menüsünde de (`clipboard`, `placeCopy`; video/ses `makeRoom` ile yer açar).
   Ok tuşları = 1 kare (1/30 sn), Shift = 1 sn, Home/End = baş/son.
 
 ## Dosya yapısı
-- Ana süreç (Node): `main.js` (pencere + IPC), `preload.js` (köprü, window.pixelEdit), `exporter.js` (FFmpeg export), `media-analysis.js` (kareler + ses dalgası).
+- Ana süreç (Node): `main.js` (pencere + IPC), `preload.js` (köprü, window.pixelEdit), `exporter.js` (FFmpeg export), `media-analysis.js` (kareler + ses dalgası),
+  `subtitles.js` + `transcriber.js` (altyazı), `voice.js` + `speaker.js` + `voice-text.js` (yapay zeka sesi). Paketleme: `build/` (ikon), `scripts/`.
 - Arayüz: `index.html`, `style.css`, `js/` klasörü. js/ dosyaları klasik script, hepsi AYNI global alanı paylaşır; sırası index.html'de:
   juice → helpers → video-fx → theme → state → history → media → audio → player → timeline → text → effects → text-ui → export → project → start-screen → menus → layout → app.
   `js/app.js` en sonda (init'i çağırır). Yüklenirken hemen çalışan kod başka dosyadaki bir şeye ihtiyaç duyuyorsa o dosya önce yüklenmeli
@@ -198,7 +212,7 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
 - tests/run.js: test videolarını FFmpeg ile üretir (tests/.fixtures, git'e girmez), sahte kaydet/aç pencereleri (dialogs.saveQueue/openQueue),
   ayrı userData (gerçek ayarlara dokunmaz), setBackgroundThrottling(false). Yardımcılar: js, importFixture, key, drag, waitFor,
   frameColor / countPixels / audioLevel / audioFreq / probe (export edilen videoyu ölçmek için).
-- Specs: 01-basics, 02-media, 03-edit, 04-text, 05-audio, 06-project, 07-export, 08-juice, 09-subtitles, 10-voice (ses modeli de tests/.models'e iner), 11-videofx.
+- Specs: 01-basics, 02-media, 03-edit, 04-text, 05-audio, 06-project, 07-export, 08-juice, 09-subtitles, 10-voice (ses modeli de tests/.models'e iner), 11-videofx, 12-more-media (müzik, fotoğraf, hız, geçişler).
 - Altyazı testleri macOS `say` ile TR/EN konuşma videosu üretir, doğruluğu kelime hata oranıyla ölçer; FAST modeli kullanır.
   Modeller tests/.models'te saklanır (git'e girmez; ilk çalıştırmada uygulamanın kendi indirme sistemiyle iner).
   BEST modeli de test etmek için: `PIXEL_EDIT_FULL_TESTS=1 npm test -- subtitles` (ilk sefer ~760 MB indirir).
@@ -206,7 +220,7 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
 ## Sıradaki işler
 1. Kullanıcının efekt / animasyon / ses geri bildirimi (beğenmediklerini çıkar / ayarla).
 2. Kullanıcının AI VOICE / 8-bit geri bildirimi.
-3. GIF export, sticker/8-bit ses kütüphanesi, RPG diyalog kutusu, paketleme (.dmg; onnxruntime .node, speaker.js, transcriber.js asar dışında).
+3. GIF export, sticker/8-bit ses kütüphanesi, RPG diyalog kutusu, Apple Silicon (arm64) paketi.
 
 ## Git
 - Commit ve push'u Claude yapar (iş bitip `npm test` geçince). Commit mesajları Türkçe, kısa.

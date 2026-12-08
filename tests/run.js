@@ -82,6 +82,10 @@ const makeFixtures = () => {
     A: make('a_testsrc_720p_20s.mp4', ['-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '20', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac']),
     // 4:3, 8 sn, 880 Hz ses
     B: make('b_bars_4x3_8s.mp4', ['-f', 'lavfi', '-i', 'smptebars=size=640x480:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=44100', '-t', '8', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac']),
+    // müzik dosyası: 6 sn, 660 Hz (A3 MUSIC)
+    MUSIC: make('m_music_6s.wav', ['-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=44100', '-t', '6']),
+    // fotoğraf: 800x600, düz turuncu
+    PHOTO: make('p_photo_orange.png', ['-f', 'lavfi', '-i', 'color=c=0xff8800:size=800x600', '-frames:v', '1']),
     // 16:9, 4 sn, düz yeşil, SESSİZ
     C: make('c_green_noaudio_4s.mp4', ['-f', 'lavfi', '-i', 'color=c=0x22aa44:size=1280x720:rate=30', '-t', '4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p'])
   };

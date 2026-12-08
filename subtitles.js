@@ -107,4 +107,19 @@ const cancel = () => {
   if (worker) worker.kill();
 };
 
-module.exports = { transcribe, cancel, modelStatus, MODELS };
+// Paket testi: motor süreci açılıp kütüphanelerini yükleyebiliyor mu?
+const ping = () =>
+  new Promise((resolve) => {
+    const proc = getWorker();
+    const timer = setTimeout(() => resolve({ ok: false, message: 'timeout' }), 60000);
+    const onMessage = (message) => {
+      if (message.type !== 'pong') return;
+      clearTimeout(timer);
+      proc.off('message', onMessage);
+      resolve(message);
+    };
+    proc.on('message', onMessage);
+    proc.postMessage({ type: 'ping' });
+  });
+
+module.exports = { transcribe, cancel, modelStatus, ping, MODELS };
