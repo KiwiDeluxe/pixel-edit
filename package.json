@@ -6,7 +6,7 @@
   "scripts": {
     "start": "electron .",
     "test": "electron tests/run.js",
-    "dist": "electron-builder --mac dmg",
+    "dist": "electron-builder --mac dmg && node scripts/dmg-icon.js",
     "dist:check": "PIXEL_EDIT_SMOKE=1 \"dist/mac/Pixel Edit.app/Contents/MacOS/Pixel Edit\"",
     "icon": "node scripts/make-icon.js"
   },

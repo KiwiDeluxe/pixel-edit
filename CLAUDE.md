@@ -192,6 +192,7 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
 - GEÇİŞLER (video klibinde, VIDEO FX altında): transIn/transOut = fade/pixel/dissolve/wipe, transInDur/transOutDur. `VideoFX.resolve`
   o anki etkiyi hesaplar (fxFade, fxMask, pixel = blok büyür); önizleme ve export (prerender) aynı kod. Klibin ortasında canvas gizli.
 - PAKETLEME: `npm run dist` -> dist/Pixel Edit-1.0.0.dmg (electron-builder, x64, imzasız: ilk açılışta sağ tık > Open).
+  Sonra scripts/dmg-icon.js .dmg dosyasının Finder simgesini logo yapar (normalde standart disk simgesi; bu simge sadece bu Mac'te kalır).
   asarUnpack: ffmpeg-static, onnxruntime-node, sharp, @img. Hariç: onnxruntime-web, onnxruntime-node linux/win32, tests, voice-samples.
   `npm run dist:check` = paketlenmiş uygulamada PIXEL_EDIT_SMOKE=1 (main.js `smokeTest`: ffmpeg + ses motoru + altyazı motoru ping).
   LOGO (kullanıcı isteği): glitch'lenen büyük SİYAH piksel, glitch izleri beyaz + gri tonları. `npm run icon` (scripts/make-icon.js):
