@@ -28,6 +28,11 @@ const fillMediaInspector = (clip) => {
     : `Length ${(clip.end - clip.start).toFixed(1)}s  ·  from ${clip.in.toFixed(1)}s of the video`;
   panel.querySelector('#audioControls').hidden = !isAudio;
   panel.querySelector('#videoHint').hidden = isAudio;
+  panel.querySelector('#videoFxControls').hidden = isAudio;
+  if (!isAudio) {
+    fillVideoFxInspector(panel, clip);
+    return;
+  }
   panel.querySelector('#voiceControls').hidden = !isVoice;
   if (isVoice) {
     const s = clip.voiceSettings || {};
@@ -38,7 +43,7 @@ const fillMediaInspector = (clip) => {
     return;
   }
   const props = audioProps(clip);
-  panel.querySelectorAll('[data-mprop]').forEach((input) => {
+  panel.querySelectorAll('#audioControls [data-mprop]').forEach((input) => {
     const key = input.dataset.mprop;
     if (input.type === 'checkbox') {
       input.checked = !!props[key];
@@ -50,6 +55,7 @@ const fillMediaInspector = (clip) => {
   panel.querySelector('[data-mlabel="volume"]').textContent = props.volume + '%';
   panel.querySelector('[data-mlabel="fadeIn"]').textContent = props.fadeIn.toFixed(1) + 's';
   panel.querySelector('[data-mlabel="fadeOut"]').textContent = props.fadeOut.toFixed(1) + 's';
+  panel.querySelector('[data-mlabel="crushAmount"]').textContent = props.crush ? props.crushAmount + '%' : 'OFF';
   panel.querySelector('[data-mlabel="crushBits"]').textContent = props.crushBits + ' bit';
   panel.querySelector('[data-mlabel="crushRate"]').textContent = (props.crushRate / 1000).toFixed(1) + ' kHz';
   panel.querySelector('[data-mlabel="crushMix"]').textContent = props.crushMix + '%';
@@ -58,6 +64,34 @@ const fillMediaInspector = (clip) => {
     const preset = CRUSH_PRESETS[b.dataset.preset];
     b.classList.toggle('active', props.crush && ['crushBits', 'crushRate', 'crushMix'].every((k) => preset[k] === props[k]));
   });
+};
+
+// Video klibiyle aynı anda başlayan, aynı kaynaktan gelen ses klibi (videonun kendi sesi)
+const linkedAudioClip = (clip) =>
+  mediaClips.find((c) => c.type === 'audio' && c.sourceId === clip.sourceId &&
+    Math.abs(c.start - clip.start) < 1e-6 && Math.abs(c.in - clip.in) < 1e-6) || null;
+
+const fillVideoFxInspector = (panel, clip) => {
+  const props = videoFxProps(clip);
+  panel.querySelectorAll('#videoFxControls [data-mprop]').forEach((input) => {
+    input.value = props[input.dataset.mprop];
+  });
+  panel.querySelector('[data-mlabel="fxPixelate"]').textContent = props.fxPixelate ? props.fxPixelate + '%' : 'OFF';
+  panel.querySelector('[data-mlabel="fxDither"]').textContent = props.fxDither + '%';
+  panel.querySelector('[data-mlabel="fxCrt"]').textContent = props.fxCrt ? props.fxCrt + '%' : 'OFF';
+  panel.querySelector('[data-mlabel="fxVhs"]').textContent = props.fxVhs ? props.fxVhs + '%' : 'OFF';
+  panel.querySelector('[data-mprop="fxDither"]').disabled = props.fxPalette === 'none';
+  panel.querySelectorAll('#fxPresets button').forEach((b) => {
+    const preset = VideoFX.PRESETS[b.dataset.preset];
+    b.classList.toggle('active', Object.keys(VideoFX.DEFAULTS).every((k) => preset[k] === props[k]));
+  });
+  const audio = linkedAudioClip(clip);
+  panel.querySelector('#linkedSound').hidden = !audio;
+  if (audio) {
+    const a = audioProps(audio);
+    panel.querySelector('#linkedSoundPixelate').value = a.crush ? a.crushAmount : 0;
+    panel.querySelector('#linkedSoundLabel').textContent = a.crush ? a.crushAmount + '%' : 'OFF';
+  }
 };
 
 const fillInspector = () => {
@@ -157,16 +191,22 @@ const onMediaPropInput = (input) => {
   }
   const key = input.dataset.mprop;
   const len = clip.end - clip.start;
-  let value = input.type === 'checkbox' ? input.checked : parseFloat(input.value);
+  let value = input.type === 'checkbox' ? input.checked : input.tagName === 'SELECT' ? input.value : parseFloat(input.value);
   if (Number.isNaN(value)) {
     return;
   }
   if (key === 'fadeIn' || key === 'fadeOut') {
     value = clamp(value, 0, len); // fade klipten uzun olamaz
   }
-  // bit ya da örnek hızı oynanınca efekt kendiliğinden açılsın
-  if (key.startsWith('crush') && key !== 'crush') clip.crush = true;
-  clip[key] = value;
+  if (key === 'crushAmount') {
+    Object.assign(clip, crushFromAmount(value)); // tek slider: bit + örnek hızı birlikte
+  } else {
+    // bit ya da örnek hızı oynanınca efekt kendiliğinden açılsın
+    if (key.startsWith('crush') && key !== 'crush') clip.crush = true;
+    clip[key] = value;
+    if (key === 'crushBits') clip.crushAmount = amountFromBits(value);
+    if (key === 'crush' && value && !audioProps(clip).crushAmount) clip.crushAmount = amountFromBits(audioProps(clip).crushBits);
+  }
   if (key === 'crush' && value) playSound('theme');
   fillInspector();
   buildTracks();
@@ -350,7 +390,10 @@ const initText = () => {
       const clip = mediaClips.find((c) => c.id === selectedId);
       if (!clip) return;
       record(() => {
-        Object.assign(clip, { crush: true, crushBits: preset.crushBits, crushRate: preset.crushRate, crushMix: preset.crushMix });
+        Object.assign(clip, {
+          crush: true, crushAmount: amountFromBits(preset.crushBits),
+          crushBits: preset.crushBits, crushRate: preset.crushRate, crushMix: preset.crushMix
+        });
       });
       fillInspector();
       buildTracks();
@@ -358,6 +401,54 @@ const initText = () => {
       playSound('theme');
     });
     document.querySelector('#crushPresets').appendChild(button);
+  });
+
+  // VIDEO FX: palet listesi, hazır görünümler, sıfırla
+  const paletteSelect = document.querySelector('#fxPaletteSelect');
+  [['none', 'NONE'], ...Object.entries(VideoFX.PALETTES).map(([k, p]) => [k, p.label])].forEach(([value, label]) => {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    paletteSelect.appendChild(option);
+  });
+  const setVideoFx = (values, sound) => {
+    const clip = mediaClips.find((c) => c.id === selectedId && c.type === 'video');
+    if (!clip) return;
+    record(() => Object.assign(clip, values));
+    fillInspector();
+    buildTracks();
+    playSound(sound);
+  };
+  Object.entries(VideoFX.PRESETS).forEach(([key, preset]) => {
+    const button = document.createElement('button');
+    button.dataset.preset = key;
+    button.textContent = preset.label;
+    button.addEventListener('click', () => {
+      const { label, ...values } = preset;
+      setVideoFx(values, 'theme');
+    });
+    document.querySelector('#fxPresets').appendChild(button);
+  });
+  document.querySelector('#fxReset').addEventListener('click', () => setVideoFx({ ...VideoFX.DEFAULTS }, 'click'));
+
+  // video seçiliyken SOUND > Pixelate sound: videonun kendi ses klibini pikselleştirir
+  const soundSlider = document.querySelector('#linkedSoundPixelate');
+  soundSlider.addEventListener('input', () => {
+    const clip = mediaClips.find((c) => c.id === selectedId && c.type === 'video');
+    const audio = clip && linkedAudioClip(clip);
+    if (!audio) return;
+    if (!propBefore) propBefore = takeSnapshot();
+    Object.assign(audio, crushFromAmount(Number(soundSlider.value)));
+    fillInspector();
+    buildTracks();
+    syncMedia();
+    updateProjectState();
+  });
+  soundSlider.addEventListener('change', () => {
+    if (propBefore) {
+      pushHistory(propBefore);
+      propBefore = null;
+    }
   });
 
   // efekt seçeneklerini listelerden doldur

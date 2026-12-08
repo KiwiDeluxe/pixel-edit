@@ -4,11 +4,13 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const VideoFX = require('./js/video-fx');
 
 // Paketlenmiş uygulamada FFmpeg app.asar'ın dışında durur
 const ffmpegPath = require('ffmpeg-static').replace('app.asar', 'app.asar.unpacked');
 
 let currentProcess = null;
+const fxProcesses = new Set(); // VIDEO FX hazırlanırken çalışan FFmpeg'ler (iptal için)
 let cancelled = false;
 
 const num = (n) => Number(n).toFixed(3);
@@ -123,6 +125,65 @@ const prerenderCrush = async (sourcePath, clip, outPath) => {
   return true;
 };
 
+/*
+  VIDEO FX: efektli video klibi önce kare kare işlenir (önizlemedeki js/video-fx.js'in AYNISI),
+  kayıpsız (ffv1) ara dosyaya yazılır; export'ta klibin kaynağı bu dosya olur.
+  çöz (FFmpeg, proje boyutuna sığdırılmış RGBA kareler) -> işle (JS) -> kodla (FFmpeg)
+*/
+const prerenderVideoFx = (sourcePath, clip, job, outPath, onFrame) =>
+  new Promise((resolve) => {
+    const W = job.width;
+    const H = job.height;
+    const fps = job.fps || 30;
+    const len = clip.end - clip.start;
+    const decoder = spawn(ffmpegPath, [
+      '-hide_banner', '-ss', num(clip.in), '-t', num(len), '-i', sourcePath, '-an',
+      '-vf', `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${fps}`,
+      '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'
+    ]);
+    const encoder = spawn(ffmpegPath, [
+      '-hide_banner', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', String(fps), '-i', '-',
+      '-c:v', 'ffv1', outPath
+    ]);
+    fxProcesses.add(decoder);
+    fxProcesses.add(encoder);
+    const frameSize = W * H * 4;
+    let frame = Buffer.alloc(frameSize);
+    let filled = 0;
+    let index = 0;
+    const ctx = { projectWidth: W, projectHeight: H, time: 0 };
+
+    decoder.stdout.on('data', (chunk) => {
+      let offset = 0;
+      while (offset < chunk.length) {
+        const take = Math.min(frameSize - filled, chunk.length - offset);
+        chunk.copy(frame, filled, offset, offset + take);
+        filled += take;
+        offset += take;
+        if (filled === frameSize) {
+          // karenin timeline'daki anı (gürültü/VHS şeridi önizlemedekiyle aynı ana göre)
+          ctx.time = clip.start + index / fps;
+          VideoFX.apply(frame, W, H, clip.fx, ctx);
+          if (!encoder.stdin.write(frame)) {
+            decoder.stdout.pause();
+            encoder.stdin.once('drain', () => decoder.stdout.resume());
+          }
+          frame = Buffer.alloc(frameSize); // yazılan kare kuyrukta, yenisine geç
+          filled = 0;
+          index++;
+          onFrame(index / Math.max(1, len * fps));
+        }
+      }
+    });
+    decoder.on('close', () => encoder.stdin.end());
+    encoder.stdin.on('error', () => {}); // iptalde boru kapanırsa sessiz geç
+    encoder.on('close', (code) => {
+      fxProcesses.delete(decoder);
+      fxProcesses.delete(encoder);
+      resolve(code === 0 && !cancelled);
+    });
+  });
+
 const buildFilters = (job, probes) => {
   const { width: W, height: H, duration: D } = job;
   const filters = [];
@@ -135,8 +196,11 @@ const buildFilters = (job, probes) => {
 
   job.videoClips.forEach((clip, i) => {
     const len = clip.end - clip.start;
+    // VIDEO FX'li klip önceden işlendi: ayrı girdi, zaten kesilmiş (baştan başlar)
+    const input = clip.prerendered != null ? clip.prerendered : inputOf.get(clip.sourceId);
+    const from = clip.prerendered != null ? 0 : clip.in;
     filters.push(
-      `[${inputOf.get(clip.sourceId)}:v]trim=start=${num(clip.in)}:end=${num(clip.in + len)},` +
+      `[${input}:v]trim=start=${num(from)}:end=${num(from + len)},` +
         `setpts=PTS-STARTPTS+${num(clip.start)}/TB,` +
         `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1[v${i}]`
     );
@@ -264,11 +328,28 @@ const exportVideo = async (job, onProgress) => {
       if (cancelled) return { ok: false, cancelled: true };
     }
 
+    // VIDEO FX'li video klipleri: kare kare işlenip ayrı girdi olur (ilerlemenin ilk %40'ı)
+    const fxClips = job.videoClips.filter((clip) => clip.fx);
+    const fxInputs = [];
+    const fxShare = fxClips.length ? 0.4 : 0;
+    for (let k = 0; k < fxClips.length; k++) {
+      const clip = fxClips[k];
+      const fxPath = path.join(tempDir, `fx_${k}.mkv`);
+      const ok = await prerenderVideoFx(job.sources[inputOf.get(clip.sourceId)].path, clip, job, fxPath, (p) => {
+        onProgress((fxShare * (k + Math.min(1, p))) / fxClips.length);
+      });
+      if (cancelled) return { ok: false, cancelled: true };
+      if (!ok) return { ok: false, error: 'Could not apply the video effects.' };
+      clip.prerendered = job.sources.length + job.layers.length + crushCount + k;
+      fxInputs.push('-i', fxPath);
+    }
+
     const args = [
       '-hide_banner', '-y',
       ...job.sources.flatMap((source) => ['-i', source.path]),
       ...textInputs,
       ...crushInputs,
+      ...fxInputs,
       '-filter_complex', buildFilters(job, probes),
       '-map', '[vout]', '-map', '[aout]',
       '-t', num(job.duration),
@@ -283,7 +364,7 @@ const exportVideo = async (job, onProgress) => {
       const match = text.match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/);
       if (match) {
         const seconds = +match[1] * 3600 + +match[2] * 60 + +match[3];
-        onProgress(Math.min(1, seconds / job.duration));
+        onProgress(fxShare + (1 - fxShare) * Math.min(1, seconds / job.duration));
       }
     });
 
@@ -306,6 +387,7 @@ const cancelExport = () => {
   if (currentProcess) {
     currentProcess.kill('SIGKILL');
   }
+  fxProcesses.forEach((proc) => proc.kill('SIGKILL'));
 };
 
 module.exports = { exportVideo, cancelExport, renderAudioMix, getExportFps, smoothFps, crushSamples, ffmpegPath };

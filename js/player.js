@@ -97,6 +97,52 @@ const updatePlayhead = () => {
   }
 };
 
+/* --- VIDEO FX önizlemesi --- */
+// Video klibinin efektleri açıksa: o anki kareyi küçük bir canvas'a çiz, js/video-fx.js ile işle, videonun üstünde göster.
+// Hız için önizleme en fazla 960 genişlikte çizilir; bilgisayar yetişemezse çözünürlük kendiliğinden düşer.
+const videoFxProps = (clip) => ({ ...VideoFX.DEFAULTS, ...clip });
+let fxPreviewScale = 1;
+let fxLastKey = '';
+const drawVideoFx = () => {
+  const canvas = document.querySelector('#fxCanvas');
+  const clip = isReady() ? clipAt('video', timeline.time) : null;
+  const src = clip && getSource(clip.sourceId);
+  const fx = clip && videoFxProps(clip);
+  if (!clip || !src || !VideoFX.isActive(fx)) {
+    canvas.hidden = true;
+    fxLastKey = '';
+    return;
+  }
+  // video yeni kareyi arıyorsa (seek): son işlenmiş kare ekranda kalsın, efektsiz kare parlamasın
+  if (src.video.readyState < 2 || src.video.seeking) return;
+  const pw = Math.max(160, Math.round(Math.min(project.width, 960 * fxPreviewScale)));
+  const ph = Math.max(90, Math.round((pw * project.height) / project.width));
+  // durmuşken aynı kareyi tekrar tekrar işleme
+  const key = [clip.id, src.video.currentTime, timeline.time, pw, fx.fxPixelate, fx.fxPalette, fx.fxDither, fx.fxCrt, fx.fxVhs].join('|');
+  if (key === fxLastKey && !canvas.hidden) return;
+  fxLastKey = key;
+  if (canvas.width !== pw || canvas.height !== ph) {
+    canvas.width = pw;
+    canvas.height = ph;
+  }
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, pw, ph);
+  // export'taki gibi: video çerçeveye sığar, kenarlar siyah (scale + pad)
+  const vw = src.video.videoWidth || pw;
+  const vh = src.video.videoHeight || ph;
+  const fit = Math.min(pw / vw, ph / vh);
+  ctx.drawImage(src.video, (pw - vw * fit) / 2, (ph - vh * fit) / 2, vw * fit, vh * fit);
+  const started = performance.now();
+  const image = ctx.getImageData(0, 0, pw, ph);
+  VideoFX.apply(image.data, pw, ph, fx, { projectWidth: project.width, projectHeight: project.height, time: timeline.time });
+  ctx.putImageData(image, 0, 0);
+  const took = performance.now() - started;
+  if (took > 22) fxPreviewScale = Math.max(0.5, fxPreviewScale * 0.85);
+  else if (took < 9) fxPreviewScale = Math.min(1, fxPreviewScale * 1.05);
+  canvas.hidden = false;
+};
+
 // Her karede çalışan döngü: saati ilerlet, playhead ve timecode'u güncelle
 const tick = (now) => {
   if (timeline.playing) {
@@ -131,6 +177,7 @@ const tick = (now) => {
   updatePlayhead();
   updateTimecode();
   if (!document.querySelector('.tab-content[data-tab="subs"]').hidden) highlightCurrentSub();
+  drawVideoFx();
   requestAnimationFrame(tick);
 };
 

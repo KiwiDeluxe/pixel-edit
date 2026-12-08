@@ -93,6 +93,8 @@
     <div class="stage" id="stage">
       <!-- Proje çerçevesi: her videonun kendi <video>/<audio> elemanı JS ile buraya eklenir -->
       <div class="frame" id="frame">
+        <!-- VIDEO FX açıkken videonun efektli hali bu canvas'a çizilir (videonun üstünde, yazıların altında) -->
+        <canvas id="fxCanvas" hidden></canvas>
         <!-- Yazılar bu canvas'a çiziliyor, videoların üstünde -->
         <canvas id="overlay" hidden></canvas>
       </div>
@@ -126,6 +128,43 @@
         <p class="section-title" id="mediaTitle"></p>
         <p class="hint" id="mediaInfo"></p>
         <p class="hint" id="videoHint">To change the volume, select its audio clip on the A1 track.</p>
+        <div id="videoFxControls">
+          <p class="section-title">VIDEO FX</p>
+          <div class="crush-presets" id="fxPresets"></div>
+          <div class="prop-row">
+            <span>Pixelate</span>
+            <span class="prop-value" data-mlabel="fxPixelate"></span>
+          </div>
+          <input type="range" class="range-input" data-mprop="fxPixelate" min="0" max="100" step="1">
+          <div class="prop-row">
+            <span>Palette</span>
+            <select class="select-input" data-mprop="fxPalette" id="fxPaletteSelect"></select>
+          </div>
+          <div class="prop-row">
+            <span>Dither</span>
+            <span class="prop-value" data-mlabel="fxDither"></span>
+          </div>
+          <input type="range" class="range-input" data-mprop="fxDither" min="0" max="100" step="5">
+          <div class="prop-row">
+            <span>CRT screen</span>
+            <span class="prop-value" data-mlabel="fxCrt"></span>
+          </div>
+          <input type="range" class="range-input" data-mprop="fxCrt" min="0" max="100" step="5">
+          <div class="prop-row">
+            <span>VHS tape</span>
+            <span class="prop-value" data-mlabel="fxVhs"></span>
+          </div>
+          <input type="range" class="range-input" data-mprop="fxVhs" min="0" max="100" step="5">
+          <button class="btn btn-small" id="fxReset">NO EFFECTS</button>
+          <div id="linkedSound">
+            <p class="section-title">SOUND</p>
+            <div class="prop-row">
+              <span>Pixelate sound</span>
+              <span class="prop-value" id="linkedSoundLabel"></span>
+            </div>
+            <input type="range" class="range-input" id="linkedSoundPixelate" min="0" max="100" step="1">
+          </div>
+        </div>
         <div id="audioControls">
           <p class="section-title">AUDIO</p>
           <div class="prop-row">
@@ -145,6 +184,11 @@
           <input type="range" class="range-input" data-mprop="fadeOut" min="0" max="5" step="0.1">
 
           <p class="section-title">8-BIT EFFECT</p>
+          <div class="prop-row">
+            <span>Pixelate sound</span>
+            <span class="prop-value" data-mlabel="crushAmount"></span>
+          </div>
+          <input type="range" class="range-input" data-mprop="crushAmount" min="0" max="100" step="1">
           <label class="check-row">
             <input type="checkbox" data-mprop="crush">
             <span>Bitcrusher (retro game sound)</span>
@@ -632,6 +676,7 @@
   <!-- Arayüz kodu konularına göre bölünmüş dosyalar. SIRA ÖNEMLİ: app.js en sonda (init'i çağırır). -->
   <script src="js/juice.js"></script>
   <script src="js/helpers.js"></script>
+  <script src="js/video-fx.js"></script>
   <script src="js/theme.js"></script>
   <script src="js/state.js"></script>
   <script src="js/history.js"></script>

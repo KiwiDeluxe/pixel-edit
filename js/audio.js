@@ -38,7 +38,19 @@ const connectAudio = (src) => {
 };
 
 // Ses kliplerinin varsayılan ayarları. crush = 8-bit efekt (bits: ses basamağı, rate: örnek hızı Hz, mix: %)
-const CRUSH_DEFAULTS = { crush: false, crushBits: 6, crushRate: 8000, crushMix: 100 };
+const CRUSH_DEFAULTS = { crush: false, crushAmount: 0, crushBits: 6, crushRate: 8000, crushMix: 100 };
+
+// PIXELATE SOUND: tek slider (0-100) -> bit ve örnek hızı. Yazıdaki pikselize gibi: arttıkça daha "pikselli" ses
+// 0 = temiz, 100 = 3 bit + 2 kHz (çok cızırtılı, eski oyun)
+const crushFromAmount = (amount) => ({
+  crush: amount > 0,
+  crushAmount: amount,
+  crushBits: Math.round(16 - (13 * amount) / 100),
+  crushRate: Math.round((22000 * Math.pow(2000 / 22000, amount / 100)) / 100) * 100,
+  crushMix: 100
+});
+// bit sayısından geriye: hazır ayarlar ve Bits slider'ı da tek slider'ı güncel tutsun
+const amountFromBits = (bits) => clamp(Math.round(((16 - bits) / 13) * 100), 0, 100);
 const AUDIO_DEFAULTS = { volume: 100, fadeIn: 0, fadeOut: 0, ...CRUSH_DEFAULTS };
 
 // Hazır 8-bit ayarları (inspector'daki düğmeler)

@@ -115,7 +115,11 @@ const pickClip = (clip) => {
   const { volume, fadeIn, fadeOut, crush, crushBits, crushRate, crushMix } = audioProps(clip);
   return {
     sourceId: clip.sourceId, start: clip.start, end: clip.end, in: clip.in, volume, fadeIn, fadeOut,
-    crush: crush ? { bits: crushBits, rate: crushRate, mix: crushMix / 100 } : null
+    crush: crush ? { bits: crushBits, rate: crushRate, mix: crushMix / 100 } : null,
+    // VIDEO FX (sadece video kliplerinde): exporter aynı js/video-fx.js koduyla işler
+    fx: clip.type === 'video' && VideoFX.isActive(videoFxProps(clip))
+      ? (({ fxPixelate, fxPalette, fxDither, fxCrt, fxVhs }) => ({ fxPixelate, fxPalette, fxDither, fxCrt, fxVhs }))(videoFxProps(clip))
+      : null
   };
 };
 

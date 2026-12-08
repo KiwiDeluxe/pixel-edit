@@ -170,13 +170,21 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   Zoom-out sınırı: timeline'ın 6 katı (en az 60 sn) ekrana sığar.
 - Kanal yükseklikleri: etiketin alt kenarı (`.track-resizer`) sürüklenir, çift tık = varsayılan (`trackHeights`, `TRACK_DEFAULTS`, `setTrackHeight`,
   localStorage `pixelEditTrackHeights`). text/voice değeri şerit başına; klip görselleri yüksekliğe göre çizilir (`canvasHeightFor`); alçak kanalda `.clip-small`.
+- VIDEO FX (video klibi seçilince inspector'da): fxPixelate (0-100, üstel blok), fxPalette (gameboy/pico8/nes/cga/vapor/sepia/mono),
+  fxDither (4x4 Bayer), fxCrt (RGB kayması + her 3 proje satırında koyu çizgi + köşe karartması), fxVhs (satır takılmaları, kırmızı taşma,
+  karıncalanma 24/sn, aşağı kayan şerit, solgunluk). Hazırlar: GAMEBOY/ARCADE/VHS/NES. TEK KOD `js/video-fx.js` (VideoFX): renderer'da klasik script,
+  Node'da require. Önizleme: player.js `drawVideoFx` -> #fxCanvas (en fazla 960 genişlik, yavaşsa kendiliğinden düşer; seek sırasında son kare kalır).
+  Export: exporter.js `prerenderVideoFx` = FFmpeg RGBA kareler -> VideoFX.apply (zaman = clip.start + k/fps) -> ffv1 ara dosya -> klibin girdisi.
+  Boyutlar proje pikseli cinsinden, rastgelelik hash ile: önizleme = export.
+- PIXELATE SOUND: ses kliplerinde tek slider `crushAmount` (0-100 -> `crushFromAmount`: 16->3 bit, 22k->2k Hz). Video seçiliyken SOUND bölümü
+  aynı slider'la videonun kendi ses klibini (`linkedAudioClip`: aynı kaynak, aynı start/in) değiştirir.
 - Kopyala/yapıştır/çoğalt: Cmd+C / Cmd+V (playhead'e) / Cmd+D (klibin arkasına), EDIT menüsünde de (`clipboard`, `placeCopy`; video/ses `makeRoom` ile yer açar).
   Ok tuşları = 1 kare (1/30 sn), Shift = 1 sn, Home/End = baş/son.
 
 ## Dosya yapısı
 - Ana süreç (Node): `main.js` (pencere + IPC), `preload.js` (köprü, window.pixelEdit), `exporter.js` (FFmpeg export), `media-analysis.js` (kareler + ses dalgası).
 - Arayüz: `index.html`, `style.css`, `js/` klasörü. js/ dosyaları klasik script, hepsi AYNI global alanı paylaşır; sırası index.html'de:
-  juice → helpers → theme → state → history → media → audio → player → timeline → text → effects → text-ui → export → project → start-screen → menus → layout → app.
+  juice → helpers → video-fx → theme → state → history → media → audio → player → timeline → text → effects → text-ui → export → project → start-screen → menus → layout → app.
   `js/app.js` en sonda (init'i çağırır). Yüklenirken hemen çalışan kod başka dosyadaki bir şeye ihtiyaç duyuyorsa o dosya önce yüklenmeli
   (fonksiyonların içindeki çağrılar sorun değil). Yeni kodu konusuna uygun dosyaya koy; yeni dosya eklersen index.html'e doğru sıraya ekle.
 
@@ -186,7 +194,7 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
 - tests/run.js: test videolarını FFmpeg ile üretir (tests/.fixtures, git'e girmez), sahte kaydet/aç pencereleri (dialogs.saveQueue/openQueue),
   ayrı userData (gerçek ayarlara dokunmaz), setBackgroundThrottling(false). Yardımcılar: js, importFixture, key, drag, waitFor,
   frameColor / countPixels / audioLevel / audioFreq / probe (export edilen videoyu ölçmek için).
-- Specs: 01-basics, 02-media, 03-edit, 04-text, 05-audio, 06-project, 07-export, 08-juice, 09-subtitles, 10-voice (ses modeli de tests/.models'e iner).
+- Specs: 01-basics, 02-media, 03-edit, 04-text, 05-audio, 06-project, 07-export, 08-juice, 09-subtitles, 10-voice (ses modeli de tests/.models'e iner), 11-videofx.
 - Altyazı testleri macOS `say` ile TR/EN konuşma videosu üretir, doğruluğu kelime hata oranıyla ölçer; FAST modeli kullanır.
   Modeller tests/.models'te saklanır (git'e girmez; ilk çalıştırmada uygulamanın kendi indirme sistemiyle iner).
   BEST modeli de test etmek için: `PIXEL_EDIT_FULL_TESTS=1 npm test -- subtitles` (ilk sefer ~760 MB indirir).
@@ -194,7 +202,7 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
 ## Sıradaki işler
 1. Kullanıcının efekt / animasyon / ses geri bildirimi (beğenmediklerini çıkar / ayarla).
 2. Kullanıcının AI VOICE / 8-bit geri bildirimi.
-3. Video efektleri (pikselize/palet/CRT), GIF export, paketleme (.dmg; onnxruntime .node, speaker.js, transcriber.js asar dışında).
+3. GIF export, sticker/8-bit ses kütüphanesi, RPG diyalog kutusu, paketleme (.dmg; onnxruntime .node, speaker.js, transcriber.js asar dışında).
 
 ## Git
 - Commit ve push'u Claude yapar (iş bitip `npm test` geçince). Commit mesajları Türkçe, kısa.

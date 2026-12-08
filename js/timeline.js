@@ -192,6 +192,9 @@ const buildMediaTrack = (type) => {
       if (noAudio) label = `NO AUDIO · ${name}`;
       const el = makeClipEl(clip, label, type === 'audio' ? 'clip-audio' : null);
       if (isSmallTrack(type)) el.classList.add('clip-small');
+      // efektli klipler köşede piksel işaretiyle (video FX ya da 8-bit ses)
+      const marked = type === 'video' ? VideoFX.isActive(videoFxProps(clip)) : audioProps(clip).crush;
+      el.classList.toggle('clip-crushed', !!marked);
       el.classList.toggle('no-audio', !!noAudio);
 
       // kareler / dalga hazırsa klibin içine çiz
