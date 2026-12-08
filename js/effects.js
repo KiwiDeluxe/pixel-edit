@@ -242,7 +242,7 @@ const getEffectSprite = (style) => {
   if (style.wave != null) {
     return renderTextSprite(style); // dalga her karede farklı: önbelleğe alma
   }
-  const key = JSON.stringify([style.text, style.font, style.weight, style.size, style.pixelate, style.sharp,
+  const key = JSON.stringify([style.text, style.boxW, style.font, style.weight, style.size, style.pixelate, style.sharp,
     style.color, style.outline, style.outlineW, style.chars, style.colors, style.cursor]);
   if (!spriteCache.has(key)) {
     if (spriteCache.size > 400) spriteCache.clear();
@@ -342,6 +342,8 @@ const drawTextClip = (ctx, clip, t) => {
   const style = {
     ...clip,
     size: st.scale !== 1 ? Math.max(4, Math.round(clip.size * st.scale)) : clip.size,
+    // kutu da yazıyla aynı oranda büyüyüp küçülsün: satırlar animasyon boyunca aynı yerden kırılsın
+    boxW: clip.boxW > 0 && st.scale !== 1 ? clip.boxW * st.scale : clip.boxW,
     pixelate: Math.round(st.pixelate),
     color: st.color
   };
@@ -429,14 +431,24 @@ const HANDLE_SIZE = 10; // köşe tutamaçları (ekran pikseli)
 
 // Seçili yazının çerçevesi ve 4 köşe tutamacının yeri (video pikseli)
 const getFrame = (clip) => {
-  const box = getTextBox(clip, getRes());
+  const res = getRes();
+  const box = getTextBox(clip, res);
   const pad = 4 * getPxRatio();
-  const frame = { x: box.x - pad, y: box.y - pad, w: box.w + pad * 2, h: box.h + pad * 2 };
+  // yazı kutusu genişliği ayarlıysa çerçeve kutuyu gösterir (yazı kutudan dar olsa bile)
+  const boxW = clip.boxW > 0 ? (clip.boxW / 100) * res.videoWidth : 0;
+  const w = Math.max(box.w, boxW);
+  const x = clip.x * res.videoWidth - w / 2;
+  const frame = { x: x - pad, y: box.y - pad, w: w + pad * 2, h: box.h + pad * 2 };
   frame.corners = {
     tl: [frame.x, frame.y],
     tr: [frame.x + frame.w, frame.y],
     bl: [frame.x, frame.y + frame.h],
     br: [frame.x + frame.w, frame.y + frame.h]
+  };
+  // sağ ve sol kenarın ortası: kutu genişliği tutamaçları (yazı alt satıra geçer)
+  frame.sides = {
+    l: [frame.x, frame.y + frame.h / 2],
+    r: [frame.x + frame.w, frame.y + frame.h / 2]
   };
   return frame;
 };
@@ -469,6 +481,15 @@ const drawOverlay = () => {
           ctx.fillRect(cx - hs / 2 - px, cy - hs / 2 - px, hs + 2 * px, hs + 2 * px);
           ctx.fillStyle = accent2;
           ctx.fillRect(cx - hs / 2 + px, cy - hs / 2 + px, hs - 2 * px, hs - 2 * px);
+        });
+        // kenar tutamaçları: dik dikdörtgen (genişlik)
+        Object.values(frame.sides).forEach(([cx, cy]) => {
+          const sw = hs * 0.6;
+          const sh = hs * 1.8;
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(cx - sw / 2 - px, cy - sh / 2 - px, sw + 2 * px, sh + 2 * px);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(cx - sw / 2 + px, cy - sh / 2 + px, sw - 2 * px, sh - 2 * px);
         });
       }
     });

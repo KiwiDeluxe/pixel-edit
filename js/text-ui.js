@@ -112,17 +112,19 @@ const fillInspector = () => {
     if (input === document.activeElement && isTyping(input)) {
       return;
     }
-    const value = clip[input.dataset.prop];
+    let value = clip[input.dataset.prop];
     if (input.type === 'checkbox') {
       input.checked = value;
       return;
     }
+    if (value == null) value = input.type === 'range' ? 0 : ''; // eski projelerde olmayan ayar (ör. boxW)
     input.value = typeof value === 'number' && input.type === 'number' ? value.toFixed(1) : value;
   });
   document.querySelectorAll('[data-label]').forEach((label) => {
     const key = label.dataset.label;
     const value = clip[key];
     if (key === 'size') label.textContent = value + 'px';
+    else if (key === 'boxW') label.textContent = value > 0 ? value + '%' : 'OFF';
     else if (key === 'inDur' || key === 'outDur') label.textContent = Number(value).toFixed(1) + 's';
     else if (key === 'loopSpeed') label.textContent = Number(value) + 'x';
     else if (key === 'loopStrength') label.textContent = value + '%';
@@ -143,6 +145,7 @@ const newTextClip = (overrides = {}) => ({
   color: '#ffffff',
   outline: '#000000',
   outlineW: 0,
+  boxW: 90, // yazı kutusu: videonun %90'ı, uzun yazı alt satıra geçer (0 = kapalı)
   ...EFFECT_DEFAULTS,
   x: 0.5,
   y: 0.8,
@@ -214,7 +217,7 @@ const onMediaPropInput = (input) => {
   updateProjectState();
 };
 
-const NUMBER_PROPS = ['size', 'pixelate', 'outlineW', 'start', 'end', 'inDur', 'outDur', 'loopSpeed', 'loopStrength'];
+const NUMBER_PROPS = ['size', 'boxW', 'pixelate', 'outlineW', 'start', 'end', 'inDur', 'outDur', 'loopSpeed', 'loopStrength'];
 
 const onPropInput = (input) => {
   const clip = getSelected();
@@ -264,6 +267,13 @@ const hitTestOverlay = (mx, my) => {
     if (corner) {
       return { clip: selected, corner };
     }
+    const side = Object.keys(frame.sides).find((key) => {
+      const [cx, cy] = frame.sides[key];
+      return Math.abs(mx - cx) <= reach && Math.abs(my - cy) <= reach * 1.6;
+    });
+    if (side) {
+      return { clip: selected, side };
+    }
   }
 
   // en üstteki (en son eklenen) yazıdan başlayarak tıklanan yazıyı bul
@@ -293,7 +303,7 @@ const initOverlayDrag = () => {
   overlay.addEventListener('mousemove', (e) => {
     if (e.buttons) return;
     const hit = hitTestOverlay(...toVideo(e));
-    overlay.style.cursor = !hit ? 'default' : hit.corner ? CORNER_CURSORS[hit.corner] : 'move';
+    overlay.style.cursor = !hit ? 'default' : hit.corner ? CORNER_CURSORS[hit.corner] : hit.side ? 'ew-resize' : 'move';
   });
 
   overlay.addEventListener('mousedown', (e) => {
@@ -311,7 +321,16 @@ const initOverlayDrag = () => {
     const before = takeSnapshot(); // taşıma/boyutlandırma bitince geçmişe ekle
 
     let onMove;
-    if (hit.corner) {
+    if (hit.side) {
+      // KENARDAN GENİŞLİK: merkez sabit, kutu iki yana eşit açılır/kapanır, yazı alt satıra geçer
+      const cx = clip.x * video.videoWidth;
+      onMove = (moveEvent) => {
+        const [x] = toVideo(moveEvent);
+        clip.boxW = clamp(Math.round(((2 * Math.abs(x - cx)) / video.videoWidth) * 100), 5, 100);
+        clip.sprite = null;
+        fillInspector();
+      };
+    } else if (hit.corner) {
       // KÖŞEDEN BOYUTLANDIRMA: merkez sabit, mouse merkezden ne kadar uzaklaşırsa yazı o oranda büyür
       const cx = clip.x * video.videoWidth;
       const cy = clip.y * video.videoHeight;

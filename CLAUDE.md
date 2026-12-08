@@ -170,6 +170,10 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   Zoom-out sınırı: timeline'ın 6 katı (en az 60 sn) ekrana sığar.
 - Kanal yükseklikleri: etiketin alt kenarı (`.track-resizer`) sürüklenir, çift tık = varsayılan (`trackHeights`, `TRACK_DEFAULTS`, `setTrackHeight`,
   localStorage `pixelEditTrackHeights`). text/voice değeri şerit başına; klip görselleri yüksekliğe göre çizilir (`canvasHeightFor`); alçak kanalda `.clip-small`.
+- YAZI KUTUSU (satır kaydırma): `clip.boxW` = kutu genişliği, videonun %'si (yeni yazılarda 90, 0/yok = kapalı, eski projeler değişmez).
+  text.js `wrapLines`: paragraf kelime kelime bölünür, parçalar birleşince paragrafın aynısı -> harf sırası (chars/colors) bozulmaz; çok uzun kelime harf harf.
+  Önizlemede seçili yazının sağ/sol kenar ortasında tutamaç (`frame.sides`): sürükle = genişlik (merkez sabit), köşeler hâlâ boyut.
+  pop/shrink'te kutu da st.scale ile ölçeklenir (satırlar aynı yerden kırılır). Inspector: STYLE > Box width.
 - VIDEO FX (video klibi seçilince inspector'da): fxPixelate (0-100, üstel blok), fxPalette (gameboy/pico8/nes/cga/vapor/sepia/mono),
   fxDither (4x4 Bayer), fxCrt (RGB kayması + her 3 proje satırında koyu çizgi + köşe karartması), fxVhs (satır takılmaları, kırmızı taşma,
   karıncalanma 24/sn, aşağı kayan şerit, solgunluk). Hazırlar: GAMEBOY/ARCADE/VHS/NES. TEK KOD `js/video-fx.js` (VideoFX): renderer'da klasik script,

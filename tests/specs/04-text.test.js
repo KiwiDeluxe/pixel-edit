@@ -1,7 +1,7 @@
 // Yazı: ekleme, inspector, pikselleşme, efekt motoru, bütün efektlerin çizimi, PLAY THIS TEXT
 module.exports = {
   name: 'text',
-  run: async ({ js, expect, wait, importFixture }) => {
+  run: async ({ js, expect, wait, importFixture, drag }) => {
     await importFixture('A');
     await js('setTime(2); addText()');
     expect('text clip added at the playhead', (await js("textClips.length + ':' + textClips[0].start")) === '1:2');
@@ -58,5 +58,58 @@ module.exports = {
     await wait(1400);
     const play = await js('({ playing: timeline.playing, t: timeline.time })');
     expect('PLAY THIS TEXT stops at the end of the text', !play.playing && Math.abs(play.t - 1.8) < 0.05, JSON.stringify(play));
+    await js('pause(); true');
+
+    // --- YAZI KUTUSU: uzun yazı kutu genişliğinde alt satıra geçer
+    const LONG = 'This is a very long sentence that would never fit on one single line of the video';
+    const wrapInfo = await js(`(() => {
+      const make = (boxW) => newTextClip({ text: ${JSON.stringify(LONG)}, size: 72, pixelate: 0, boxW, start: 5, end: 8 });
+      const wrapped = make(50);
+      const open = make(0);
+      const w = getTextBox(wrapped, getRes());
+      const o = getTextBox(open, getRes());
+      return { wrappedW: w.w, wrappedH: w.h, openW: o.w, openH: o.h, video: project.width, isNew: newTextClip().boxW };
+    })()`);
+    expect('new texts get a box (90% of the video)', wrapInfo.isNew === 90);
+    expect('long text wraps inside a 50% box', wrapInfo.wrappedW <= wrapInfo.video * 0.5 + 2 && wrapInfo.wrappedH >= wrapInfo.openH * 2.5, JSON.stringify(wrapInfo));
+    expect('box OFF keeps one line (old behaviour)', wrapInfo.openW > wrapInfo.video && wrapInfo.openH < wrapInfo.wrappedH / 2.5);
+    const ownBreak = await js("(() => { const a = getTextBox(newTextClip({ text: 'one\\ntwo', boxW: 90 }), getRes()); const b = getTextBox(newTextClip({ text: 'one two', boxW: 90 }), getRes()); return a.h > b.h * 1.8; })()");
+    expect('Enter still makes a new line', ownBreak);
+
+    // harf başına efektler (daktilo, gökkuşağı) kaydırılmış yazıda da doğru harfleri gösterir
+    const fx = await js(`(() => {
+      const clip = newTextClip({ text: ${JSON.stringify(LONG)}, size: 72, pixelate: 0, boxW: 50, start: 5, end: 8, inEffect: 'typewriter', inDur: 2 });
+      const half = renderTextSprite({ ...clip, chars: buildChars(clip, { reveal: 0.5, scramble: 0 }, 6) });
+      const full = renderTextSprite({ ...clip, chars: Array.from(clip.text) });
+      const plain = renderTextSprite(clip);
+      const rainbow = renderTextSprite({ ...clip, colors: Array.from(clip.text).map(() => '#ff0000') });
+      return { half: [half.width, half.height], full: [full.width, full.height], plain: [plain.width, plain.height], rainbow: [rainbow.width, rainbow.height] };
+    })()`);
+    expect('typewriter on wrapped text keeps the same box (no jumping)', fx.half.join() === fx.plain.join() && fx.full.join() === fx.plain.join(), JSON.stringify(fx));
+    expect('per-letter colors on wrapped text keep the layout', fx.rainbow.join() === fx.plain.join());
+
+    // önizlemede kenar tutamacından sürükle: kutu daralır, yazı daha çok satıra bölünür, tek geri alma adımı
+    await js(`(() => {
+      textClips = [];
+      const clip = newTextClip({ text: ${JSON.stringify(LONG)}, size: 60, pixelate: 0, boxW: 90, x: 0.5, y: 0.5, start: 0, end: 20 });
+      textClips.push(clip);
+      selectClip(clip.id);
+      setTime(1);
+      return true;
+    })()`);
+    await wait(300);
+    const handle = await js(`(() => {
+      const clip = textClips[0];
+      const f = getFrame(clip);
+      const r = document.querySelector('#overlay').getBoundingClientRect();
+      const k = r.width / project.width;
+      return { x: Math.round(r.left + f.sides.r[0] * k), y: Math.round(r.top + f.sides.r[1] * k), h: getTextBox(clip, getRes()).h, half: Math.round(r.width * 0.25) };
+    })()`);
+    await drag(handle.x, handle.y, -handle.half, 0);
+    const after = await js("({ boxW: textClips[0].boxW, h: getTextBox(textClips[0], getRes()).h, label: document.querySelector('[data-label=boxW]').textContent })");
+    expect('dragging the side handle narrows the box', after.boxW >= 35 && after.boxW <= 55 && after.label === after.boxW + '%', JSON.stringify(after));
+    expect('narrower box = more lines', after.h > handle.h * 1.4, `${handle.h} -> ${after.h}`);
+    await js('undo()');
+    expect('box resize is one undo step', (await js('textClips[0].boxW')) === 90);
   }
 };

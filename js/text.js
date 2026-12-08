@@ -27,11 +27,54 @@ const getPixelSize = (clip) => {
   return Math.max(1, Math.round(clip.size / lowResFont));
 };
 
+/*
+  SATIR KAYDIRMA (wrap): yazı kutusu genişliği (clip.boxW, videonun %'si; 0 = kapalı) aşılırsa kelime kelime alt satıra geçer.
+  Her paragraf (senin Enter'la ayırdığın satırlar) parçalara bölünür; parçalar yan yana konunca yine paragrafın kendisi olur
+  -> harf sırası değişmez (daktilo, karaoke, gökkuşağı gibi harf başına efektler bozulmaz).
+  Dönüş: [{ text, end }]  end = paragrafın son parçası mı (sonrasında \n var)
+*/
+const wrapLines = (ctx, text, maxW) => {
+  const out = [];
+  text.split('\n').forEach((paragraph) => {
+    if (!(maxW > 0) || ctx.measureText(paragraph.trimEnd()).width <= maxW) {
+      out.push({ text: paragraph, end: true });
+      return;
+    }
+    let line = '';
+    paragraph.split(/(\s+)/).forEach((token) => {
+      if (!token) return;
+      const next = line + token;
+      if (!line.trim() || ctx.measureText(next.trimEnd()).width <= maxW) {
+        line = next;
+        return;
+      }
+      if (/^\s+$/.test(token)) {
+        line = next; // boşluk satırın sonunda kalır (çizilmez ama harf sayımı tutar)
+        return;
+      }
+      out.push({ text: line, end: false });
+      line = token;
+    });
+    // tek başına kutuya sığmayan çok uzun kelime: harf harf böl
+    const pieces = [];
+    let rest = line;
+    while (rest && ctx.measureText(rest.trimEnd()).width > maxW && Array.from(rest).length > 1) {
+      const chars = Array.from(rest);
+      let n = 1;
+      while (n < chars.length && ctx.measureText(chars.slice(0, n + 1).join('')).width <= maxW) n++;
+      pieces.push(chars.slice(0, n).join(''));
+      rest = chars.slice(n).join('');
+    }
+    pieces.forEach((piece) => out.push({ text: piece, end: false }));
+    out.push({ text: rest, end: true });
+  });
+  return out;
+};
+
 const renderTextSprite = (clip) => {
   const pixel = getPixelSize(clip);
   const fontPx = clip.size / pixel;
   const font = `${clip.weight} ${fontPx}px "${clip.font}"`;
-  const lines = clip.text.split('\n');
   const lineH = Math.ceil(fontPx * 1.2);
   const pad = clip.outlineW + 2;
   // efektler: chars = harf harf ne çizilecek (null = gizli), wave = dalga fazı,
@@ -43,7 +86,11 @@ const renderTextSprite = (clip) => {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
   ctx.font = font;
-  const textW = Math.max(...lines.map((line) => ctx.measureText(line).width));
+  // kutu genişliği (video pikseli) -> bu küçük canvas'ın pikseline
+  const maxW = clip.boxW > 0 ? Math.max(fontPx, (clip.boxW / 100) * getRes().videoWidth / pixel - pad * 2) : 0;
+  const parts = wrapLines(ctx, clip.text, maxW);
+  const lines = parts.map((part) => part.text);
+  const textW = Math.max(...lines.map((line) => ctx.measureText(line.trimEnd()).width));
 
   canvas.width = Math.max(1, Math.ceil(textW) + pad * 2 + cursorExtra * 2);
   canvas.height = Math.max(1, lineH * lines.length + pad * 2 + waveAmp * 2);
@@ -70,13 +117,13 @@ const renderTextSprite = (clip) => {
   lines.forEach((line, i) => {
     const y = pad + waveAmp + lineH * i + lineH / 2;
     if (!charMode) {
-      drawPiece(line, canvas.width / 2, y);
+      drawPiece(line.trimEnd(), canvas.width / 2, y);
       return;
     }
     // HARF HARF: her harfi, tam metindeki yerine çiz (yazı kaymasın diye genişlik hep tam metne göre)
     ctx.textAlign = 'left';
     const letters = Array.from(line);
-    const x0 = (canvas.width - ctx.measureText(line).width) / 2;
+    const x0 = (canvas.width - ctx.measureText(line.trimEnd()).width) / 2;
     if (cursorX === null) {
       cursorX = x0;
       cursorY = y;
@@ -93,7 +140,7 @@ const renderTextSprite = (clip) => {
       const dy = clip.wave != null ? Math.sin(clip.wave - index * 0.7) * waveAmp : 0;
       drawPiece(shown, x, y + dy, clip.colors ? clip.colors[index] : null);
     });
-    k++; // satır sonu (\n)
+    if (parts[i].end) k++; // paragraf sonu (\n); kaydırılan satırlarda yok
   });
 
   // DAKTİLO İMLECİ: son harfin yanında dolu bir blok
