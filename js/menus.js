@@ -108,7 +108,7 @@ const showHelp = (page) => {
   } else {
     document.querySelector('#helpTitle').textContent = 'ABOUT';
     body.innerHTML = `
-      <div class="about-logo"><div class="logo-icon"></div><span>PIXEL EDIT</span></div>
+      <div class="about-logo"><img class="logo-icon" src="assets/logo.png" alt=""><span>PIXEL EDIT</span></div>
       <p>Version 0.1</p>
       <p>A retro, pixel-styled video editor.<br>Pixelated text, effects, cuts and export.</p>
       <p class="hint">Built with Electron and FFmpeg.</p>

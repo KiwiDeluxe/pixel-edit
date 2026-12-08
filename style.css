@@ -113,11 +113,25 @@ h2 {
   color: var(--accent2);
 }
 
+/* logo: glitch'lenen siyah piksel (scripts/make-icon.js çizer); birkaç saniyede bir kısa titrer */
 .logo-icon {
-  width: 14px;
-  height: 14px;
-  background: var(--accent);
-  box-shadow: 4px 4px 0 var(--accent2);
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
+  animation: logo-glitch 4.2s steps(1) infinite;
+}
+
+@keyframes logo-glitch {
+  0%, 88%, 100% { transform: none; filter: none; }
+  90% { transform: translate(2px, 0) skewX(-6deg); filter: contrast(1.6); }
+  92% { transform: translate(-3px, 1px); filter: invert(1); }
+  94% { transform: translate(1px, -1px) scaleY(0.9); filter: none; }
+  96% { transform: translate(-1px, 0); }
+}
+
+/* "UI animations" kapalıysa logo da sakin dursun */
+body.no-anim .logo-icon {
+  animation: none;
 }
 
 .menu {

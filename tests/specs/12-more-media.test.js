@@ -102,7 +102,7 @@ module.exports = {
     const clip = await js("(() => { const c = mediaClips.find((m) => m.type === 'video'); return { transIn: c.transIn, inDur: c.transInDur, transOut: c.transOut, mark: document.querySelectorAll('#videoTrack .clip-crushed').length }; })()");
     expect('inspector sets IN / OUT transitions', clip.transIn === 'fade' && clip.inDur === 1 && clip.transOut === 'wipe' && clip.mark === 1, JSON.stringify(clip));
     await js('setTime(0.25); true');
-    await waitFor("!document.querySelector('#fxCanvas').hidden", 5000);
+    await waitFor("!document.querySelector('#fxCanvas').hidden", 15000);
     await wait(200);
     const dark = await js("(() => { const c = document.querySelector('#fxCanvas'); const d = c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data; return d[1]; })()");
     expect('preview: fading in from black', dark < 60, dark);

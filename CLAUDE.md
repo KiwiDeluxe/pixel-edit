@@ -194,7 +194,8 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
 - PAKETLEME: `npm run dist` -> dist/Pixel Edit-1.0.0.dmg (electron-builder, x64, imzasız: ilk açılışta sağ tık > Open).
   asarUnpack: ffmpeg-static, onnxruntime-node, sharp, @img. Hariç: onnxruntime-web, onnxruntime-node linux/win32, tests, voice-samples.
   `npm run dist:check` = paketlenmiş uygulamada PIXEL_EDIT_SMOKE=1 (main.js `smokeTest`: ffmpeg + ses motoru + altyazı motoru ping).
-  İkon: `npm run icon` (scripts/make-icon.js, pikselli logo -> build/icon.png). electron artık devDependencies'te.
+  LOGO (kullanıcı isteği): glitch'lenen büyük SİYAH piksel, glitch izleri beyaz + gri tonları. `npm run icon` (scripts/make-icon.js):
+  64x64 -> build/icon.png (Mac ikonu), sade 16x16 -> assets/logo.png (üst bar + About, 4 sn'de bir kısa glitch animasyonu). electron devDependencies'te.
 - Kopyala/yapıştır/çoğalt: Cmd+C / Cmd+V (playhead'e) / Cmd+D (klibin arkasına), EDIT menüsünde de (`clipboard`, `placeCopy`; video/ses `makeRoom` ile yer açar).
   Ok tuşları = 1 kare (1/30 sn), Shift = 1 sn, Home/End = baş/son.
 

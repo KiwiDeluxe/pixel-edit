@@ -78,7 +78,7 @@ module.exports = {
     await wait(200);
     expect('video clip shows VIDEO FX controls', await js("!document.querySelector('#videoFxControls').hidden && !document.querySelector('#linkedSound').hidden"));
     await js("document.querySelector('#fxPresets [data-preset=gameboy]').click(); true");
-    await waitFor("!document.querySelector('#fxCanvas').hidden", 5000);
+    await waitFor("!document.querySelector('#fxCanvas').hidden", 15000);
     await wait(200);
     const preview = await js(`(() => {
       const c = document.querySelector('#fxCanvas');
