@@ -60,6 +60,12 @@ const renderRecentList = (projects) => {
 
 const refreshStartScreen = async () => {
   renderRecentList(await window.pixelEdit.getRecentProjects());
+  // çökme kurtarma: kaydedilmemiş iş kaldıysa göster
+  const autosave = await window.pixelEdit.getAutosave();
+  document.querySelector('#recoverBox').hidden = !autosave;
+  if (autosave) {
+    document.querySelector('#recoverInfo').textContent = `${autosave.name}  ·  ${timeAgo(autosave.savedAt)}`;
+  }
 };
 
 const showStartScreen = async () => {
@@ -77,6 +83,12 @@ const initStartScreen = () => {
   }
   document.querySelector('#startClose').addEventListener('click', hideStartScreen);
   document.querySelector('#startOpen').addEventListener('click', () => openProject());
+  document.querySelector('#recoverBtn').addEventListener('click', () => openProject(null, { recover: true }));
+  document.querySelector('#recoverDismiss').addEventListener('click', async () => {
+    if (!confirm('Throw away the unsaved work? This cannot be undone.')) return;
+    await window.pixelEdit.clearAutosave();
+    refreshStartScreen();
+  });
   document.querySelector('#startNew').addEventListener('click', () => {
     // yeni proje = temiz sayfa + video import
     if (newProject()) {

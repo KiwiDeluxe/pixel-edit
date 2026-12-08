@@ -197,6 +197,19 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   `npm run dist:check` = paketlenmiş uygulamada PIXEL_EDIT_SMOKE=1 (main.js `smokeTest`: ffmpeg + ses motoru + altyazı motoru ping).
   LOGO (kullanıcı isteği): glitch'lenen büyük SİYAH piksel, glitch izleri beyaz + gri tonları. `npm run icon` (scripts/make-icon.js):
   64x64 -> build/icon.png (Mac ikonu), sade 16x16 -> assets/logo.png (üst bar + About, 4 sn'de bir kısa glitch animasyonu). electron devDependencies'te.
+- RIPPLE (varsayılan açık, R / RIPPLE düğmesi, localStorage `pixelEditRipple`): V1/A1 klibi silinince eşiyle (`linkedPartner`) birlikte gider,
+  o aralık V1/A1'de boşsa arkasındaki HER ŞEY (yazı, ses, müzik dahil) sola kayar (`closeRange`). EDIT > Close Gaps (`closeGaps`, `mainGaps`).
+- OTOMATİK KAYIT: kaydedilmemiş değişiklik varsa 30 sn'de bir userData/autosave/latest.pxe (`autosaveNow`; IPC autosave:write/info/open/clear,
+  main.js `readProject` ortak okuma). Kaydedince / yeni proje / başka proje açınca silinir. Açılış ekranında "UNSAVED WORK FOUND · RECOVER"
+  (`openProject(null, { recover: true })`: kurtarılan iş kaydedilmemiş durumda, asıl yolu korunur).
+- KADRAJ (FRAME, görüntü kliplerinde): tZoom (%, 100 = sığdır), tX/tY (% çerçeve), tRot (derece) (`FRAME_DEFAULTS`, `frameProps`, `cssTransform`).
+  FIT / FILL (`fillZoom`: siyah bant kalmayana kadar) / PIP / 90°. Önizlemede seçili klip sürüklenince kaydırılır, kesikli kadraj çerçevesi çizilir.
+  Önizleme: elemana CSS transform (yüzdeler çerçeveye göre). Export: scale (W x zoom, sığdır) -> rotate (saydam köşe) -> overlay ortadan tX/tY.
+- V2 OVERLAY (type 'overlay', `VISUAL_TYPES` = video + overlay): V1'in üstünde, sessiz görüntü (sesi A1'de kalır). Medyayı V2 satırına bırak
+  ya da inspector MOVE TO V2 (`swapLayer`, hedef boşsa). Önizleme: kaynağın ikinci elemanı `layer2Element` (#layer2) + #fxCanvas2.
+  Export: V1 sonra V2 aynı fonksiyonla. VIDEO FX geçişleri artık SAYDAMLIK ile (V2'de alttaki video görünür; prerender ffv1 bgra, V2 kenarları saydam).
+- YAPAY ZEKA MOTORLARI BOŞTA KAPANIR: subtitles.js / voice.js `withJob`: iş bitince 2 dk boşta kalan motor süreci öldürülür (modeller 1-2 GB
+  bellek tutuyordu, tam testte sonraki video testlerini sıkıştırıyordu). Testlerde PIXEL_EDIT_WORKER_IDLE_MS=5000.
 - Kopyala/yapıştır/çoğalt: Cmd+C / Cmd+V (playhead'e) / Cmd+D (klibin arkasına), EDIT menüsünde de (`clipboard`, `placeCopy`; video/ses `makeRoom` ile yer açar).
   Ok tuşları = 1 kare (1/30 sn), Shift = 1 sn, Home/End = baş/son.
 
@@ -214,7 +227,7 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
 - tests/run.js: test videolarını FFmpeg ile üretir (tests/.fixtures, git'e girmez), sahte kaydet/aç pencereleri (dialogs.saveQueue/openQueue),
   ayrı userData (gerçek ayarlara dokunmaz), setBackgroundThrottling(false). Yardımcılar: js, importFixture, key, drag, waitFor,
   frameColor / countPixels / audioLevel / audioFreq / probe (export edilen videoyu ölçmek için).
-- Specs: 01-basics, 02-media, 03-edit, 04-text, 05-audio, 06-project, 07-export, 08-juice, 09-subtitles, 10-voice (ses modeli de tests/.models'e iner), 11-videofx, 12-more-media (müzik, fotoğraf, hız, geçişler).
+- Specs: 01-basics, 02-media, 03-edit, 04-text, 05-audio, 06-project, 07-export, 08-juice, 09-subtitles, 10-voice (ses modeli de tests/.models'e iner), 11-videofx, 12-more-media (müzik, fotoğraf, hız, geçişler), 13-layout (ripple, otomatik kayıt, kadraj, V2).
 - Altyazı testleri macOS `say` ile TR/EN konuşma videosu üretir, doğruluğu kelime hata oranıyla ölçer; FAST modeli kullanır.
   Modeller tests/.models'te saklanır (git'e girmez; ilk çalıştırmada uygulamanın kendi indirme sistemiyle iner).
   BEST modeli de test etmek için: `PIXEL_EDIT_FULL_TESTS=1 npm test -- subtitles` (ilk sefer ~760 MB indirir).

@@ -13,6 +13,7 @@ const timeline = {
   tool: 'select',   // 'select' ya da 'cut'
   pps: 50,          // ZOOM: saniye başına kaç piksel (pixels per second)
   snap: true,       // mıknatıs: sürüklenen klip kenarlara/playhead'e yapışsın
+  ripple: true,     // silince boşluk kapansın (V1/A1)
   fit: true         // true ise timeline pencereye sığacak şekilde otomatik ayarlanır
 };
 

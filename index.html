@@ -40,6 +40,7 @@
           <button class="dropdown-item" data-action="paste"><b>Paste at Playhead</b><span>&#8984;V</span></button>
           <button class="dropdown-item" data-action="duplicate"><b>Duplicate Clip</b><span>&#8984;D</span></button>
           <button class="dropdown-item" data-action="delete"><b>Delete Selected Clip</b><span>&#9003;</span></button>
+          <button class="dropdown-item" data-action="closeGaps"><b>Close Gaps</b><span></span></button>
           <div class="dropdown-sep"></div>
           <button class="dropdown-item" data-action="tool" data-value="select"><b>Select Tool</b><span>V</span></button>
           <button class="dropdown-item" data-action="tool" data-value="cut"><b>Cut Tool</b><span>C</span></button>
@@ -94,7 +95,10 @@
       <!-- Proje çerçevesi: her videonun kendi <video>/<audio> elemanı JS ile buraya eklenir -->
       <div class="frame" id="frame">
         <!-- VIDEO FX açıkken videonun efektli hali bu canvas'a çizilir (videonun üstünde, yazıların altında) -->
-        <canvas id="fxCanvas" hidden></canvas>
+        <canvas id="fxCanvas" class="fx-canvas" hidden></canvas>
+        <!-- V2 OVERLAY: üst katman (logo, picture-in-picture, b-roll) -->
+        <div id="layer2" class="frame-layer"></div>
+        <canvas id="fxCanvas2" class="fx-canvas" hidden></canvas>
         <!-- Yazılar bu canvas'a çiziliyor, videoların üstünde -->
         <canvas id="overlay" hidden></canvas>
       </div>
@@ -127,6 +131,37 @@
       <div id="mediaProps" hidden>
         <p class="section-title" id="mediaTitle"></p>
         <p class="hint" id="mediaInfo"></p>
+        <div id="frameControls">
+          <p class="section-title">FRAME</p>
+          <div class="crush-presets frame-buttons">
+            <button id="frameFit" title="Whole picture visible">FIT</button>
+            <button id="frameFill" title="Zoom until the screen is full (no black bars)">FILL</button>
+            <button id="framePip" title="Small picture in the corner">PIP</button>
+            <button id="frameRotate" title="Turn 90 degrees">&#8635; 90</button>
+          </div>
+          <div class="prop-row">
+            <span>Zoom</span>
+            <span class="prop-value" data-mlabel="tZoom"></span>
+          </div>
+          <input type="range" class="range-input" data-mprop="tZoom" min="10" max="400" step="1">
+          <div class="prop-row">
+            <span>Move X</span>
+            <span class="prop-value" data-mlabel="tX"></span>
+          </div>
+          <input type="range" class="range-input" data-mprop="tX" min="-100" max="100" step="0.5">
+          <div class="prop-row">
+            <span>Move Y</span>
+            <span class="prop-value" data-mlabel="tY"></span>
+          </div>
+          <input type="range" class="range-input" data-mprop="tY" min="-100" max="100" step="0.5">
+          <div class="prop-row">
+            <span>Rotate</span>
+            <span class="prop-value" data-mlabel="tRot"></span>
+          </div>
+          <input type="range" class="range-input" data-mprop="tRot" min="-180" max="180" step="1">
+          <p class="hint">Tip: with the clip selected, drag the picture in the preview to move it.</p>
+          <button class="btn btn-small" id="layerSwap">MOVE TO V2 (OVERLAY)</button>
+        </div>
         <div id="speedControls">
           <p class="section-title">SPEED</p>
           <div class="crush-presets speed-buttons" id="speedButtons"></div>
@@ -451,6 +486,7 @@
         <button class="btn btn-small tool active" data-tool="select" title="Select tool (V)">SELECT</button>
         <button class="btn btn-small tool" data-tool="cut" title="Cut tool (C) - click a clip to split it. S splits at playhead.">CUT</button>
         <button class="btn btn-small" id="snapBtn" title="Snap clips to edges and playhead (N)">SNAP</button>
+        <button class="btn btn-small" id="rippleBtn" title="Ripple (R): deleting a video clip closes the gap, everything after it moves left">RIPPLE</button>
         <div class="zoom-group">
           <button class="btn btn-small" id="zoomOutBtn" title="Zoom out (-)">-</button>
           <button class="btn btn-small" id="zoomFitBtn" title="Fit timeline (0)">FIT</button>
@@ -467,6 +503,7 @@
       <div class="track-labels">
         <div class="ruler-spacer"></div>
         <div class="track-label" id="textLabel" data-track="text">T1 TEXT</div>
+        <div class="track-label" id="overlayLabel" data-track="overlay">V2 OVERLAY</div>
         <div class="track-label" id="videoLabel" data-track="video">V1 VIDEO</div>
         <div class="track-label" id="audioLabel" data-track="audio">A1 AUDIO</div>
         <div class="track-label track-voice" id="voiceLabel" data-track="voice">A2 VOICE</div>
@@ -477,6 +514,7 @@
         <div class="track-content" id="trackContent">
           <div class="ruler" id="ruler"></div>
           <div class="track" id="textTrack"></div>
+          <div class="track" id="overlayTrack"></div>
           <div class="track" id="videoTrack"></div>
           <div class="track" id="audioTrack"></div>
           <div class="track track-voice" id="voiceTrack"></div>
@@ -505,6 +543,14 @@
         <div class="start-actions">
           <button class="btn btn-primary" id="startNew">+ NEW PROJECT</button>
           <button class="btn" id="startOpen">OPEN PROJECT...</button>
+        </div>
+        <div class="recover-box" id="recoverBox" hidden>
+          <div class="recover-text">
+            <b>UNSAVED WORK FOUND</b>
+            <span id="recoverInfo"></span>
+          </div>
+          <button class="btn btn-primary btn-small" id="recoverBtn">RECOVER</button>
+          <button class="btn btn-small" id="recoverDismiss" title="Throw away the unsaved work">X</button>
         </div>
         <p class="section-title">RECENT PROJECTS</p>
         <div class="recent-list" id="recentList"></div>

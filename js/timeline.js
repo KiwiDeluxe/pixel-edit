@@ -88,8 +88,8 @@ const makeClipEl = (clip, label, extraClass) => {
 
 /* --- KANAL YÜKSEKLİKLERİ (etiketin alt kenarından sürüklenir, çift tık = varsayılan) --- */
 // text/voice şeritli kanallar: değer ŞERİT başına; video/audio: kanalın kendisi
-const TRACK_DEFAULTS = { text: 24, video: 48, audio: 48, voice: 36, music: 36 };
-const TRACK_LIMITS = { text: [16, 64], video: [28, 160], audio: [28, 160], voice: [22, 90], music: [22, 90] };
+const TRACK_DEFAULTS = { text: 24, overlay: 40, video: 48, audio: 48, voice: 36, music: 36 };
+const TRACK_LIMITS = { text: [16, 64], overlay: [28, 160], video: [28, 160], audio: [28, 160], voice: [22, 90], music: [22, 90] };
 let trackHeights = { ...TRACK_DEFAULTS };
 try {
   trackHeights = { ...TRACK_DEFAULTS, ...JSON.parse(localStorage.getItem('pixelEditTrackHeights') || '{}') };
@@ -165,7 +165,7 @@ const getClipCanvas = (clip, src) => {
   canvas.classList.add('clip-canvas');
   canvas.width = Math.min(MAX_CANVAS_W, Math.ceil(cssW));
   canvas.height = height;
-  if (clip.type === 'video') drawThumbStrip(canvas, clip, src, cssW);
+  if (VISUAL_TYPES.includes(clip.type)) drawThumbStrip(canvas, clip, src, cssW);
   else drawWaveform(canvas, clip, src, cssW);
   if (clipCanvasCache.size > 300) clipCanvasCache.clear();
   clipCanvasCache.set(key, canvas);
@@ -176,11 +176,11 @@ const getClipCanvas = (clip, src) => {
 const isSmallTrack = (type) => (type === 'text' || AUDIO_KINDS.includes(type) ? trackHeights[type] < 22 : trackHeights[type] < 36);
 
 const buildMediaTrack = (type) => {
-  const track = document.querySelector(type === 'video' ? '#videoTrack' : '#audioTrack');
+  const track = document.querySelector(`#${type}Track`);
   track.innerHTML = '';
   const h = trackHeights[type] + 'px';
   track.style.height = h;
-  document.querySelector(type === 'video' ? '#videoLabel' : '#audioLabel').style.height = h;
+  document.querySelector(`#${type}Label`).style.height = h;
   mediaClips
     .filter((clip) => clip.type === type)
     .forEach((clip) => {
@@ -189,17 +189,17 @@ const buildMediaTrack = (type) => {
       const volume = audioProps(clip).volume;
       const noAudio = type === 'audio' && src.peaks && !src.peaks.hasAudio;
       const speed = clipSpeed(clip) !== 1 ? `  ${clipSpeed(clip)}x` : '';
-      let label = type === 'video' ? name + speed : `AUDIO · ${name}${speed}${volume !== 100 ? `  ${volume}%` : ''}`;
+      let label = VISUAL_TYPES.includes(type) ? name + speed : `AUDIO · ${name}${speed}${volume !== 100 ? `  ${volume}%` : ''}`;
       if (noAudio) label = `NO AUDIO · ${name}`;
-      const el = makeClipEl(clip, label, type === 'audio' ? 'clip-audio' : null);
+      const el = makeClipEl(clip, label, type === 'audio' ? 'clip-audio' : type === 'overlay' ? 'clip-overlay' : null);
       if (isSmallTrack(type)) el.classList.add('clip-small');
       // efektli klipler köşede piksel işaretiyle (video FX ya da 8-bit ses)
-      const marked = type === 'video' ? VideoFX.isActive(videoFxProps(clip)) : audioProps(clip).crush;
+      const marked = VISUAL_TYPES.includes(type) ? VideoFX.isActive(videoFxProps(clip)) : audioProps(clip).crush;
       el.classList.toggle('clip-crushed', !!marked);
       el.classList.toggle('no-audio', !!noAudio);
 
       // kareler / dalga hazırsa klibin içine çiz
-      const ready = type === 'video' ? src.thumbs && src.thumbs.images.length : src.peaks && src.peaks.hasAudio;
+      const ready = VISUAL_TYPES.includes(type) ? src.thumbs && src.thumbs.images.length : src.peaks && src.peaks.hasAudio;
       if (ready) {
         el.classList.add('has-canvas');
         el.prepend(getClipCanvas(clip, src));
@@ -311,7 +311,7 @@ const buildFreeAudioTrack = (type) => {
 const buildTracks = () => {
   if (!isReady()) {
     // proje yok: timeline'ı boşalt
-    ['#textTrack', '#videoTrack', '#audioTrack', '#voiceTrack', '#musicTrack', '#ruler'].forEach((sel) => {
+    ['#textTrack', '#overlayTrack', '#videoTrack', '#audioTrack', '#voiceTrack', '#musicTrack', '#ruler'].forEach((sel) => {
       document.querySelector(sel).innerHTML = '';
     });
     return;
@@ -325,6 +325,7 @@ const buildTracks = () => {
 
   buildRuler(width);
   buildTextTrack();
+  buildMediaTrack('overlay');
   buildMediaTrack('video');
   buildMediaTrack('audio');
   buildFreeAudioTrack('voice');
@@ -416,7 +417,7 @@ const placeCopy = (source, start) => {
     copy.sprite = null;
     textClips.push(copy);
   } else {
-    if (copy.type === 'video' || copy.type === 'audio') makeRoom(copy.type, start, len);
+    if (['video', 'audio', 'overlay'].includes(copy.type)) makeRoom(copy.type, start, len);
     if (copy.type === 'voice') copy.textId = null; // kopya artık bir yazıya bağlı değil
     mediaClips.push(copy);
   }
@@ -474,17 +475,82 @@ const duplicateSelected = () => {
   return copy;
 };
 
+/* --- RIPPLE: silinen ana klibin (V1/A1) boşluğunu arkadaki her şeyi kaydırarak kapat --- */
+const MAIN_TYPES = ['video', 'audio'];
+const allClips = () => [...mediaClips, ...textClips];
+
+// [start, end) aralığını kapat: bu aralıktan SONRA başlayan her şey (her kanalda) sola kayar
+const closeRange = (start, end) => {
+  const len = end - start;
+  if (len <= 1e-6) return;
+  allClips().forEach((c) => {
+    if (c.start >= end - 1e-6) {
+      c.start -= len;
+      c.end -= len;
+    }
+  });
+};
+
+// V1 + A1'in kapladığı yerler arasındaki boşluklar (baştan itibaren)
+const mainGaps = () => {
+  const spans = mediaClips.filter((c) => MAIN_TYPES.includes(c.type)).map((c) => [c.start, c.end]).sort((a, b) => a[0] - b[0]);
+  const gaps = [];
+  let cursor = 0;
+  spans.forEach(([a, b]) => {
+    if (a > cursor + 1e-6) gaps.push([cursor, a]);
+    cursor = Math.max(cursor, b);
+  });
+  return gaps;
+};
+
+// EDIT > Close Gaps: V1/A1'deki bütün boşlukları kapat (sondan başa, her şey birlikte kayar: senkron bozulmaz)
+const closeGaps = () => {
+  const gaps = mainGaps();
+  if (!gaps.length) {
+    setStatus('NO GAPS TO CLOSE');
+    return 0;
+  }
+  record(() => {
+    gaps.reverse().forEach(([a, b]) => closeRange(a, b));
+  });
+  buildTracks();
+  if (timeline.fit) fitZoom();
+  syncMedia(true);
+  setStatus(`CLOSED ${gaps.length} GAP(S)`);
+  playSound('move');
+  return gaps.length;
+};
+
+const setRipple = (on) => {
+  timeline.ripple = on;
+  document.querySelector('#rippleBtn').classList.toggle('active', on);
+  localStorage.setItem('pixelEditRipple', on ? '1' : '0');
+};
+
 const deleteSelected = () => {
   const clip = findClip(selectedId);
   if (!clip) {
     return;
   }
   const shape = clipShape(clip);
+  // RIPPLE açıkken V1/A1 klibi: videosu ve sesi birlikte gider, arkadakiler boşluğu kapatır
+  const ripple = timeline.ripple && MAIN_TYPES.includes(clip.type);
+  const partner = ripple ? linkedPartner(clip) : null;
+  const gone = [clip, partner].filter(Boolean);
+  const partnerShape = partner && clipShape(partner);
   record(() => {
     textClips = textClips.filter((c) => c !== clip);
-    mediaClips = mediaClips.filter((c) => c !== clip);
+    mediaClips = mediaClips.filter((c) => !gone.includes(c));
     selectedId = null;
+    if (ripple) {
+      const start = Math.min(...gone.map((c) => c.start));
+      const end = Math.max(...gone.map((c) => c.end));
+      // o aralıkta V1/A1'de başka klip kaldıysa kaydırma (üst üste binerdi)
+      const busy = mediaClips.some((c) => MAIN_TYPES.includes(c.type) && c.start < end - 1e-6 && c.end > start + 1e-6);
+      if (!busy) closeRange(start, end);
+    }
   });
+  if (partnerShape) shatterFx(partnerShape.rect, partnerShape.color);
   fillInspector();
   buildTracks();
   syncMedia(true);
@@ -895,6 +961,12 @@ const initTimeline = () => {
     btn.addEventListener('click', () => setTool(btn.dataset.tool));
   });
 
+  document.querySelector('#rippleBtn').addEventListener('click', () => {
+    setRipple(!timeline.ripple);
+    setStatus(timeline.ripple ? 'RIPPLE ON: DELETING CLOSES THE GAP' : 'RIPPLE OFF');
+    playSound('click');
+  });
+  setRipple(localStorage.getItem('pixelEditRipple') !== '0'); // varsayılan: açık
   document.querySelector('#snapBtn').addEventListener('click', () => setSnap(!timeline.snap));
   timeline.snap = localStorage.getItem('pixelEditSnap') !== '0'; // varsayılan: açık
   document.querySelector('#snapBtn').classList.toggle('active', timeline.snap);
@@ -914,6 +986,7 @@ const initTimeline = () => {
   const clearDrop = () => {
     trackArea.classList.remove('drop-hover');
     showInsertMarker(document.querySelector('#videoTrack'), null);
+    showInsertMarker(document.querySelector('#overlayTrack'), null);
   };
 
   trackArea.addEventListener('dragover', (e) => {
@@ -923,7 +996,11 @@ const initTimeline = () => {
     e.preventDefault(); // bırakmaya izin ver
     e.dataTransfer.dropEffect = 'copy';
     trackArea.classList.add('drop-hover');
-    showInsertMarker(document.querySelector('#videoTrack'), { time: dropPoint(e.clientX) });
+    const v2 = document.querySelector('#overlayTrack');
+    const r = v2.getBoundingClientRect();
+    const onV2 = e.clientY >= r.top && e.clientY <= r.bottom;
+    showInsertMarker(document.querySelector('#videoTrack'), onV2 ? null : { time: dropPoint(e.clientX) });
+    showInsertMarker(v2, onV2 ? { time: Math.max(0, xToTime(e.clientX)) } : null);
   });
   trackArea.addEventListener('dragleave', (e) => {
     if (!trackArea.contains(e.relatedTarget)) clearDrop();
@@ -936,6 +1013,13 @@ const initTimeline = () => {
       return;
     }
     e.preventDefault();
+    // V2 satırına bırakılan video/fotoğraf: üst katmana (sessiz görüntü), bırakılan ana
+    const v2 = document.querySelector('#overlayTrack').getBoundingClientRect();
+    if (src.kind !== 'music' && e.clientY >= v2.top && e.clientY <= v2.bottom) {
+      insertSourceAt(src, Math.max(0, xToTime(e.clientX)), { layer: 'overlay' });
+      if (timeline.fit) fitZoom();
+      return;
+    }
     // müzik: bırakılan ana (A3 MUSIC); video/fotoğraf: V1'de araya girer
     insertSourceAt(src, src.kind === 'music' ? Math.max(0, xToTime(e.clientX)) : dropPoint(e.clientX));
     if (timeline.fit) fitZoom();
@@ -950,6 +1034,7 @@ const initTimeline = () => {
     if (e.key === 'c' || e.key === 'C') setTool('cut');
     if (e.key === 's' || e.key === 'S') splitAtPlayhead();
     if (e.key === 'n' || e.key === 'N') setSnap(!timeline.snap);
+    if (e.key === 'r' || e.key === 'R') document.querySelector('#rippleBtn').click();
     if (e.key === '=' || e.key === '+') zoomBy(1.5);
     if (e.key === '-') zoomBy(1 / 1.5);
     if (e.key === '0') fitZoom();

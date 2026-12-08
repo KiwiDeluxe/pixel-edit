@@ -103,21 +103,8 @@ ipcMain.handle('project:save', async (event, { filePath, defaultName, project })
   return { ok: true, filePath: target };
 });
 
-// Proje dosyasını oku ve videosunu bul. filePath verilmezse (Open Project...) dosya seçme penceresi açılır.
-ipcMain.handle('project:open', async (event, givenPath) => {
-  let filePath = givenPath;
-  if (!filePath) {
-    const window = BrowserWindow.fromWebContents(event.sender);
-    const result = await dialog.showOpenDialog(window, {
-      title: 'Open Project',
-      properties: ['openFile'],
-      filters: PROJECT_FILTER
-    });
-    if (result.canceled) {
-      return { canceled: true };
-    }
-    filePath = result.filePaths[0];
-  }
+// Proje dosyasını oku, videoların yerini bul (açarken ve otomatik kayıttan kurtarırken ortak)
+const readProject = (filePath, baseDir = path.dirname(filePath)) => {
   if (!fs.existsSync(filePath)) {
     return { error: 'This project file was moved or deleted.' };
   }
@@ -144,14 +131,78 @@ ipcMain.handle('project:open', async (event, givenPath) => {
   const sources = project.sources.map((source) => {
     const candidates = [
       source.path,
-      source.relativePath && path.resolve(path.dirname(filePath), source.relativePath)
+      source.relativePath && path.resolve(baseDir, source.relativePath)
     ];
     const found = candidates.find((candidate) => candidate && fs.existsSync(candidate)) || null;
     return { id: source.id, name: source.name, kind: source.kind, path: found, url: found ? pathToFileURL(found).href : null };
   });
 
-  addRecent(filePath, project);
   return { filePath, project, sources };
+};
+
+// Proje dosyasını oku ve videosunu bul. filePath verilmezse (Open Project...) dosya seçme penceresi açılır.
+ipcMain.handle('project:open', async (event, givenPath) => {
+  let filePath = givenPath;
+  if (!filePath) {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const result = await dialog.showOpenDialog(window, {
+      title: 'Open Project',
+      properties: ['openFile'],
+      filters: PROJECT_FILTER
+    });
+    if (result.canceled) {
+      return { canceled: true };
+    }
+    filePath = result.filePaths[0];
+  }
+  const read = readProject(filePath);
+  if (read.error) return read;
+  addRecent(filePath, read.project);
+  return read;
+});
+
+/* ---------- OTOMATİK KAYIT ---------- */
+// Kaydedilmemiş iş, uygulamanın kendi klasörüne (userData/autosave) yazılır; kullanıcının .pxe dosyasına dokunulmaz.
+// Uygulama çökerse açılış ekranı "kurtar" seçeneği gösterir.
+const autosaveFile = () => path.join(app.getPath('userData'), 'autosave', 'latest.pxe');
+
+ipcMain.handle('autosave:write', (event, project, meta) => {
+  fs.mkdirSync(path.dirname(autosaveFile()), { recursive: true });
+  const data = { ...project, autosave: { projectPath: meta.projectPath || '', savedAt: new Date().toISOString() } };
+  // önce geçici dosyaya, sonra adını değiştir: yazarken çökse bile eski kayıt bozulmasın
+  fs.writeFileSync(autosaveFile() + '.tmp', JSON.stringify(data));
+  fs.renameSync(autosaveFile() + '.tmp', autosaveFile());
+  return true;
+});
+
+ipcMain.handle('autosave:info', () => {
+  try {
+    const data = JSON.parse(fs.readFileSync(autosaveFile(), 'utf8'));
+    return {
+      ...data.autosave,
+      name: data.autosave.projectPath ? path.basename(data.autosave.projectPath, '.pxe') : 'untitled_project',
+      video: (data.sources || []).map((source) => source.name).join(', ')
+    };
+  } catch (error) {
+    return null;
+  }
+});
+
+ipcMain.handle('autosave:open', () => {
+  const info = (() => {
+    try {
+      return JSON.parse(fs.readFileSync(autosaveFile(), 'utf8')).autosave || {};
+    } catch (error) {
+      return {};
+    }
+  })();
+  const read = readProject(autosaveFile(), info.projectPath ? path.dirname(info.projectPath) : undefined);
+  return read.error ? read : { ...read, recoveredPath: info.projectPath || '' };
+});
+
+ipcMain.handle('autosave:clear', () => {
+  fs.rmSync(autosaveFile(), { force: true });
+  return true;
 });
 
 // Video bulunamazsa kullanıcıya yerini sor

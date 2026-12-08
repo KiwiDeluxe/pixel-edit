@@ -117,7 +117,9 @@ const pickClip = (clip) => {
     sourceId: clip.sourceId, start: clip.start, end: clip.end, in: clip.in, speed: clipSpeed(clip), volume, fadeIn, fadeOut,
     crush: crush ? { bits: crushBits, rate: crushRate, mix: crushMix / 100 } : null,
     // VIDEO FX (sadece video kliplerinde): exporter aynı js/video-fx.js koduyla işler
-    fx: clip.type === 'video' && VideoFX.isActive(videoFxProps(clip)) ? VideoFX.pick(clip) : null
+    fx: VISUAL_TYPES.includes(clip.type) && VideoFX.isActive(videoFxProps(clip)) ? VideoFX.pick(clip) : null,
+    // kadraj (zoom / kaydır / döndür)
+    ...(VISUAL_TYPES.includes(clip.type) ? (({ tZoom, tX, tY, tRot }) => ({ tZoom, tX, tY, tRot }))(frameProps(clip)) : {})
   };
 };
 
@@ -147,6 +149,7 @@ const runExport = async (outPath) => {
     height: project.height,
     duration: timeline.duration,
     videoClips: mediaClips.filter((c) => c.type === 'video').sort(byTime).map(pickClip),
+    overlayClips: mediaClips.filter((c) => c.type === 'overlay').sort(byTime).map(pickClip), // V2: V1'in üstünde
     // A1 (videoların sesi) + A2 (yapay zeka sesleri) + A3 (müzik) birlikte karışır
     audioClips: mediaClips.filter((c) => ['audio', 'voice', 'music'].includes(c.type)).sort(byTime).map(pickClip),
     layers: await renderTextLayers(outFps, (progress) => {

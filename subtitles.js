@@ -46,6 +46,25 @@ const getWorker = () => {
   return worker;
 };
 
+// BOŞTA KAPANMA: modeller motorda 1-2 GB bellek tutar. İş bitince 2 dk boşta kalırsa motor kapanır (bellek boşalır),
+// sonraki kullanımda birkaç saniyede yeniden açılır. (testler PIXEL_EDIT_WORKER_IDLE_MS ile kısaltır)
+const IDLE_MS = Number(process.env.PIXEL_EDIT_WORKER_IDLE_MS) || 120000;
+let idleTimer = null;
+let activeJobs = 0;
+const withJob = (fn) => async (...args) => {
+  activeJobs++;
+  clearTimeout(idleTimer);
+  try {
+    return await fn(...args);
+  } finally {
+    activeJobs = Math.max(0, activeJobs - 1);
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      if (!activeJobs && worker) worker.kill();
+    }, IDLE_MS);
+  }
+};
+
 // İnternet hatası gibi teknik mesajları kullanıcının anlayacağı dile çevir
 const friendlyError = (message) => {
   if (/fetch|network|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|getaddrinfo|Could not locate file/i.test(message)) {
@@ -59,7 +78,7 @@ const friendlyError = (message) => {
   options: { quality: 'fast' | 'best', language: 'auto' | 'tr' | 'en' }
   Dönüş: { ok, words: [{ text, start, end }] } ya da { error } / { cancelled }
 */
-const transcribe = async (job, options, onProgress) => {
+const transcribeJob = async (job, options, onProgress) => {
   cancelled = false;
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pixel-edit-subs-'));
   const audioPath = path.join(tempDir, 'audio.f32');
@@ -99,6 +118,8 @@ const transcribe = async (job, options, onProgress) => {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 };
+
+const transcribe = withJob(transcribeJob);
 
 // İptal: ses hazırlanıyorsa FFmpeg'i, dinleniyorsa motoru durdur (model yarım indiyse sonra kaldığı yerden değil baştan iner)
 const cancel = () => {

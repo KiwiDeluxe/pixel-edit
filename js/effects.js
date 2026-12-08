@@ -461,6 +461,26 @@ const drawOverlay = () => {
     ctx.clearRect(0, 0, overlay.width, overlay.height);
     ctx.imageSmoothingEnabled = false; // büyütürken bulanıklaştırma -> kare pikseller
 
+    // seçili video/fotoğraf klibinin kadrajı: kesikli çerçeve (sürükleyince nereye gittiği görünsün)
+    const visual = mediaClips.find((c) => c.id === selectedId && VISUAL_TYPES.includes(c.type) &&
+      timeline.time >= c.start && timeline.time < c.end);
+    const src = visual && getSource(visual.sourceId);
+    if (src && src.width) {
+      const f = frameProps(visual);
+      const W = overlay.width;
+      const H = overlay.height;
+      const fit = Math.min(W / src.width, H / src.height) * (f.tZoom / 100);
+      const px = getPxRatio();
+      ctx.save();
+      ctx.translate(W / 2 + (f.tX / 100) * W, H / 2 + (f.tY / 100) * H);
+      ctx.rotate((f.tRot * Math.PI) / 180);
+      ctx.setLineDash([8 * px, 6 * px]);
+      ctx.lineWidth = 2 * px;
+      ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent');
+      ctx.strokeRect((-src.width * fit) / 2, (-src.height * fit) / 2, src.width * fit, src.height * fit);
+      ctx.restore();
+    }
+
     getActiveClips().forEach((clip) => {
       drawTextClip(ctx, clip, timeline.time);
 

@@ -87,7 +87,7 @@ module.exports = {
     expect('PIXEL out: blocks grow toward the end', VideoFX.resolve(fx, 9.9, 10).fxPixelate >= 85);
     const dis = VideoFX.apply(new Uint8ClampedArray(320 * 180 * 4).fill(200), 320, 180, VideoFX.resolve({ ...VideoFX.DEFAULTS, transOut: 'dissolve', transOutDur: 1 }, 9.5, 10), { projectWidth: 320, projectHeight: 180, time: 1 });
     let black = 0;
-    for (let i = 0; i < dis.length; i += 4) if (dis[i] === 0) black++;
+    for (let i = 0; i < dis.length; i += 4) if (dis[i + 3] === 0) black++; // gizlenen bloklar saydam
     expect('DISSOLVE halfway hides about half the blocks', black / (320 * 180) > 0.3 && black / (320 * 180) < 0.7, (black / (320 * 180)).toFixed(2));
 
     await reload();
@@ -104,7 +104,8 @@ module.exports = {
     await js('setTime(0.25); true');
     await waitFor("!document.querySelector('#fxCanvas').hidden", 15000);
     await wait(200);
-    const dark = await js("(() => { const c = document.querySelector('#fxCanvas'); const d = c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data; return d[1]; })()");
+    // kararma saydamlıkla: piksel neredeyse saydam -> alttaki siyah çerçeve görünür
+    const dark = await js("(() => { const c = document.querySelector('#fxCanvas'); const d = c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data; return Math.round(d[1] * d[3] / 255); })()");
     expect('preview: fading in from black', dark < 60, dark);
     await js('setTime(2); true');
     await wait(400);

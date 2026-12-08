@@ -67,6 +67,7 @@ const saveProject = async (saveAs = false) => {
   }
   projectPath = result.filePath;
   markSaved();
+  clearAutosave(); // kaydedildi: yedeğe gerek yok
   setStatus('SAVED: ' + projectPath.split('/').pop());
   playSound('save');
   const nameEl = document.querySelector('#projectName');
@@ -76,12 +77,32 @@ const saveProject = async (saveAs = false) => {
   return true;
 };
 
-// filePath verilirse (son projeler listesinden) direkt onu aç, yoksa dosya seçme penceresi
-const openProject = async (filePath) => {
+/* --- OTOMATİK KAYIT: kaydedilmemiş değişiklik varsa 30 sn'de bir uygulamanın kendi klasörüne yedek --- */
+const AUTOSAVE_MS = 30000;
+let lastAutosaveKey = '';
+
+const autosaveNow = async () => {
+  if (!window.pixelEdit || !isReady() || !isDirty()) return false;
+  const key = takeSnapshot().key + project.width + 'x' + project.height;
+  if (key === lastAutosaveKey) return false; // son yedekten beri değişiklik yok
+  if (sources.some((src) => !src.removed && !src.path)) return false;
+  await window.pixelEdit.writeAutosave(buildProjectData(), { projectPath });
+  lastAutosaveKey = key;
+  return true;
+};
+
+const clearAutosave = () => {
+  lastAutosaveKey = '';
+  if (window.pixelEdit) window.pixelEdit.clearAutosave();
+};
+
+// filePath verilirse (son projeler listesinden) direkt onu aç, yoksa dosya seçme penceresi.
+// recover: true -> çökmeden kalan otomatik kaydı aç (kaydedilmemiş olarak)
+const openProject = async (filePath, { recover = false } = {}) => {
   if (isDirty() && !confirm('You have unsaved changes. Open another project and lose them?')) {
     return;
   }
-  const result = await window.pixelEdit.openProject(filePath);
+  const result = recover ? await window.pixelEdit.openAutosave() : await window.pixelEdit.openProject(filePath);
   if (result.canceled) {
     return;
   }
@@ -159,6 +180,16 @@ const openProject = async (filePath) => {
   }
   syncMedia(true);
   markSaved();
+  if (recover) {
+    // kurtarılan iş: asıl proje dosyası (varsa) ama "kaydedilmemiş" olarak, kaydedince yedek silinir
+    projectPath = result.recoveredPath || '';
+    savedKey = '';
+    updateProjectState();
+    setStatus('RECOVERED UNSAVED WORK - SAVE IT WITH CMD+S');
+    playSound('open');
+    return;
+  }
+  clearAutosave(); // başka proje açıldı: eski yedek artık gereksiz
   setStatus('OPENED: ' + projectPath.split('/').pop());
   playSound('open');
 };
@@ -169,6 +200,7 @@ const newProject = () => {
     return false;
   }
   clearProject();
+  clearAutosave();
   setStatus('NEW PROJECT');
   return true;
 };
@@ -177,6 +209,7 @@ const initProject = () => {
   if (!window.pixelEdit) {
     return;
   }
+  setInterval(autosaveNow, AUTOSAVE_MS);
 
   document.addEventListener('keydown', (e) => {
     if (!(e.metaKey || e.ctrlKey) || isModalOpen()) {

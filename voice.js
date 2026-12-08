@@ -60,6 +60,25 @@ let worker = null;
 let cancelled = false;
 let download = null; // indirilirken iptal edilebilsin (AbortController)
 
+// BOŞTA KAPANMA: modeller motorda 1-2 GB bellek tutar. İş bitince 2 dk boşta kalırsa motor kapanır (bellek boşalır),
+// sonraki kullanımda birkaç saniyede yeniden açılır. (testler PIXEL_EDIT_WORKER_IDLE_MS ile kısaltır)
+const IDLE_MS = Number(process.env.PIXEL_EDIT_WORKER_IDLE_MS) || 120000;
+let idleTimer = null;
+let activeJobs = 0;
+const withJob = (fn) => async (...args) => {
+  activeJobs++;
+  clearTimeout(idleTimer);
+  try {
+    return await fn(...args);
+  } finally {
+    activeJobs = Math.max(0, activeJobs - 1);
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      if (!activeJobs && worker) worker.kill();
+    }, IDLE_MS);
+  }
+};
+
 /* --- MODEL İNDİRME --- */
 
 // Eksik dosyaları sırayla indir. Yarım dosya ".part" olarak iner, tamamlanınca adı düzelir.
@@ -175,7 +194,7 @@ const friendlyError = (message) => {
   options: { text, lang, voice, blendVoice, blend, speed, pitch (yarım ton), steps, seed, fitTo }
   Dönüş: { ok, path, duration, lang } ya da { error } / { cancelled }
 */
-const speak = async (options, onProgress) => {
+const speakJob = async (options, onProgress) => {
   cancelled = false;
   try {
     // bu satır için hangi model lazım? (Kokoro sesi + İngilizce = Kokoro, gerisi Supertonic)
@@ -209,6 +228,8 @@ const speak = async (options, onProgress) => {
     return { error: friendlyError(error.message || String(error)) };
   }
 };
+
+const speak = withJob(speakJob);
 
 const cancel = () => {
   cancelled = true;

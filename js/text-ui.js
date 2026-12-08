@@ -23,22 +23,24 @@ const fillMediaInspector = (clip) => {
   const isVoice = clip.type === 'voice';
   const isAudio = clip.type === 'audio' || isVoice || clip.type === 'music';
   const isImage = src && src.kind === 'image';
-  const kind = isImage ? 'PHOTO' : clip.type.toUpperCase();
+  const kind = clip.type === 'overlay' ? `V2 ${isImage ? 'PHOTO' : 'OVERLAY'}` : isImage ? 'PHOTO' : clip.type.toUpperCase();
   panel.querySelector('#mediaTitle').textContent = isVoice ? 'AI VOICE CLIP' : `${kind} · ${src ? src.name : '?'}`;
   panel.querySelector('#mediaInfo').textContent = isVoice || isImage
     ? `Length ${(clip.end - clip.start).toFixed(1)}s`
     : `Length ${(clip.end - clip.start).toFixed(1)}s  ·  from ${clip.in.toFixed(1)}s of the ${clip.type === 'music' ? 'file' : 'video'}`;
   panel.querySelector('#audioControls').hidden = !isAudio;
   panel.querySelector('#videoHint').hidden = isAudio || isImage;
-  // hız: sadece video ve videonun ses klipleri (fotoğraf, müzik, yapay zeka sesi hariç)
-  panel.querySelector('#speedControls').hidden = isImage || !(clip.type === 'video' || clip.type === 'audio');
+  panel.querySelector('#voiceControls').hidden = !isVoice;
+  // hız: video, V2 videosu ve videonun ses klipleri (fotoğraf, müzik, yapay zeka sesi hariç)
+  panel.querySelector('#speedControls').hidden = isImage || !['video', 'audio', 'overlay'].includes(clip.type);
   panel.querySelectorAll('#speedButtons button').forEach((b) => b.classList.toggle('active', Number(b.dataset.speed) === clipSpeed(clip)));
   panel.querySelector('#videoFxControls').hidden = isAudio;
+  panel.querySelector('#frameControls').hidden = isAudio;
   if (!isAudio) {
+    fillFrameInspector(panel, clip);
     fillVideoFxInspector(panel, clip);
     return;
   }
-  panel.querySelector('#voiceControls').hidden = !isVoice;
   if (isVoice) {
     const s = clip.voiceSettings || {};
     panel.querySelector('#voiceSaid').textContent =
@@ -111,6 +113,62 @@ const setClipSpeed = (clip, speed) => {
   syncMedia(true);
   setStatus(`SPEED ${speed}x`);
   playSound('click');
+};
+
+/* --- KADRAJ (FRAME) --- */
+const fillFrameInspector = (panel, clip) => {
+  const f = frameProps(clip);
+  panel.querySelectorAll('#frameControls [data-mprop]').forEach((input) => {
+    input.value = f[input.dataset.mprop];
+  });
+  panel.querySelector('[data-mlabel="tZoom"]').textContent = Math.round(f.tZoom) + '%';
+  panel.querySelector('[data-mlabel="tX"]').textContent = f.tX.toFixed(1) + '%';
+  panel.querySelector('[data-mlabel="tY"]').textContent = f.tY.toFixed(1) + '%';
+  panel.querySelector('[data-mlabel="tRot"]').textContent = Math.round(f.tRot) + '°';
+  panel.querySelector('#layerSwap').textContent = clip.type === 'overlay' ? 'MOVE TO V1 (MAIN)' : 'MOVE TO V2 (OVERLAY)';
+};
+
+// FILL: kısa kenar ekranı dolduracak kadar büyüt (siyah bant kalmasın). Döndürülmüşse yan yatmış boyutlar.
+const fillZoom = (clip) => {
+  const src = getSource(clip.sourceId);
+  const turned = Math.abs(Math.round(frameProps(clip).tRot / 90)) % 2 === 1;
+  const w = turned ? src.height : src.width;
+  const h = turned ? src.width : src.height;
+  const contain = Math.min(project.width / w, project.height / h);
+  const cover = Math.max(project.width / w, project.height / h);
+  return Math.round((cover / contain) * 100 * 10) / 10;
+};
+
+const selectedVisual = () => mediaClips.find((c) => c.id === selectedId && VISUAL_TYPES.includes(c.type)) || null;
+
+const setFrame = (values, message) => {
+  const clip = selectedVisual();
+  if (!clip) return;
+  record(() => Object.assign(clip, values));
+  fillInspector();
+  syncMedia(true);
+  setStatus(message);
+  playSound('click');
+};
+
+// V1 <-> V2: hedef kanalda o aralık boşsa taşı (sesi A1'de kalır, senkron bozulmaz)
+const swapLayer = () => {
+  const clip = selectedVisual();
+  if (!clip) return;
+  const target = clip.type === 'overlay' ? 'video' : 'overlay';
+  const busy = mediaClips.some((c) => c.type === target && c.start < clip.end - 1e-6 && c.end > clip.start + 1e-6);
+  if (busy) {
+    setStatus(`${target === 'overlay' ? 'V2' : 'V1'} IS NOT EMPTY THERE`, 'error');
+    return;
+  }
+  record(() => {
+    clip.type = target;
+  });
+  buildTracks();
+  fillInspector();
+  syncMedia(true);
+  setStatus(target === 'overlay' ? 'MOVED TO V2 (OVERLAY)' : 'MOVED TO V1');
+  playSound('move');
 };
 
 // Video klibiyle aynı anda başlayan, aynı kaynaktan gelen ses klibi (videonun kendi sesi)
@@ -363,6 +421,28 @@ const initOverlayDrag = () => {
     const hit = hitTestOverlay(mx, my);
 
     if (!hit) {
+      // seçili video/fotoğraf klibi o an ekrandaysa: sürükleyince kadrajı kaydır (Move X / Y)
+      const visual = selectedVisual();
+      if (visual && timeline.time >= visual.start && timeline.time < visual.end) {
+        e.preventDefault();
+        const before = takeSnapshot();
+        const start = frameProps(visual);
+        const onPan = (moveEvent) => {
+          const [x, y] = toVideo(moveEvent);
+          visual.tX = clamp(start.tX + ((x - mx) / video.videoWidth) * 100, -100, 100);
+          visual.tY = clamp(start.tY + ((y - my) / video.videoHeight) * 100, -100, 100);
+          syncMedia(true);
+          fillInspector();
+        };
+        const onPanUp = () => {
+          document.removeEventListener('mousemove', onPan);
+          document.removeEventListener('mouseup', onPanUp);
+          pushHistory(before);
+        };
+        document.addEventListener('mousemove', onPan);
+        document.addEventListener('mouseup', onPanUp);
+        return;
+      }
       selectClip(null);
       return;
     }
@@ -450,6 +530,19 @@ const initText = () => {
       }
     });
   });
+
+  // kadraj düğmeleri
+  document.querySelector('#frameFit').addEventListener('click', () => setFrame({ ...FRAME_DEFAULTS, tRot: frameProps(selectedVisual() || {}).tRot }, 'FIT'));
+  document.querySelector('#frameFill').addEventListener('click', () => {
+    const clip = selectedVisual();
+    if (clip) setFrame({ tZoom: fillZoom(clip), tX: 0, tY: 0 }, 'FILL: NO BLACK BARS');
+  });
+  document.querySelector('#framePip').addEventListener('click', () => setFrame({ tZoom: 35, tX: 30, tY: -28 }, 'PICTURE IN PICTURE'));
+  document.querySelector('#frameRotate').addEventListener('click', () => {
+    const clip = selectedVisual();
+    if (clip) setFrame({ tRot: ((Math.round(frameProps(clip).tRot / 90) * 90 + 90 + 180) % 360) - 180 }, 'ROTATED');
+  });
+  document.querySelector('#layerSwap').addEventListener('click', swapLayer);
 
   // hız düğmeleri
   SPEEDS.forEach((speed) => {

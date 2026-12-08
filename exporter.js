@@ -165,13 +165,14 @@ const prerenderVideoFx = (source, clip, job, outPath, onFrame) =>
       : ['-ss', num(clip.in), '-t', num(len * speed), '-i', source.path];
     const decoder = spawn(ffmpegPath, [
       '-hide_banner', ...input, '-an',
-      '-vf', `${speed !== 1 ? `setpts=(PTS-STARTPTS)/${speed},` : ''}scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${fps}`,
+      // V1: kenarlar siyah; V2 (overlay): kenarlar saydam. Saydamlık geçişler için korunur (rgba -> ffv1 bgra)
+      '-vf', `${speed !== 1 ? `setpts=(PTS-STARTPTS)/${speed},` : ''}scale=${W}:${H}:force_original_aspect_ratio=decrease,format=rgba,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=${clip.layer2 ? 'black@0' : 'black'},setsar=1,fps=${fps}`,
       '-frames:v', String(Math.round(len * fps)),
       '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'
     ]);
     const encoder = spawn(ffmpegPath, [
       '-hide_banner', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', String(fps), '-i', '-',
-      '-c:v', 'ffv1', outPath
+      '-c:v', 'ffv1', '-pix_fmt', 'bgra', outPath
     ]);
     fxProcesses.add(decoder);
     fxProcesses.add(encoder);
@@ -222,7 +223,8 @@ const buildFilters = (job, probes) => {
   filters.push(`color=c=black:s=${W}x${H}:r=${fps}:d=${num(D)}[base]`);
   let current = 'base';
 
-  job.videoClips.forEach((clip, i) => {
+  // V1 sonra V2: her görüntü klibi kadrajına göre (zoom / döndür / kaydır) zeminin üstüne konur
+  [...job.videoClips, ...(job.overlayClips || [])].forEach((clip, i) => {
     const len = clip.end - clip.start;
     const source = job.sources[inputOf.get(clip.sourceId)] || {};
     // VIDEO FX'li klip önceden işlendi: ayrı girdi, zaten kesilmiş ve hızı uygulanmış (baştan başlar)
@@ -232,12 +234,20 @@ const buildFilters = (job, probes) => {
     const speed = pre || source.kind === 'image' ? 1 : clip.speed || 1;
     const from = pre || source.kind === 'image' ? 0 : clip.in;
     const pts = speed !== 1 ? `(PTS-STARTPTS)/${speed}` : 'PTS-STARTPTS';
+    // KADRAJ: önce çerçeveye sığdır (x zoom), varsa döndür (köşeler saydam), sonra ortadan tX/tY kadar kaydırıp koy
+    const zoom = (clip.tZoom || 100) / 100;
+    const rot = ((clip.tRot || 0) * Math.PI) / 180;
+    const fitW = Math.max(2, Math.round(W * zoom));
+    const fitH = Math.max(2, Math.round(H * zoom));
+    const rotate = rot ? `,format=rgba,rotate=${rot.toFixed(6)}:ow='rotw(${rot.toFixed(6)})':oh='roth(${rot.toFixed(6)})':c=none` : '';
+    const x = `(main_w-overlay_w)/2+${num(((clip.tX || 0) / 100) * W)}`;
+    const y = `(main_h-overlay_h)/2+${num(((clip.tY || 0) / 100) * H)}`;
     filters.push(
       `[${input}:v]trim=start=${num(from)}:end=${num(from + len * speed)},` +
         `setpts=${pts}+${num(clip.start)}/TB,` +
-        `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1[v${i}]`
+        `scale=${fitW}:${fitH}:force_original_aspect_ratio=decrease,setsar=1${rotate}[v${i}]`
     );
-    filters.push(`[${current}][v${i}]overlay=eof_action=pass[vb${i}]`);
+    filters.push(`[${current}][v${i}]overlay=x='${x}':y='${y}':eof_action=pass[vb${i}]`);
     current = `vb${i}`;
   });
 
@@ -364,7 +374,10 @@ const exportVideo = async (job, onProgress) => {
     }
 
     // VIDEO FX'li video klipleri: kare kare işlenip ayrı girdi olur (ilerlemenin ilk %40'ı)
-    const fxClips = job.videoClips.filter((clip) => clip.fx);
+    (job.overlayClips || []).forEach((clip) => {
+      clip.layer2 = true;
+    });
+    const fxClips = [...job.videoClips, ...(job.overlayClips || [])].filter((clip) => clip.fx);
     const fxInputs = [];
     const fxShare = fxClips.length ? 0.4 : 0;
     for (let k = 0; k < fxClips.length; k++) {

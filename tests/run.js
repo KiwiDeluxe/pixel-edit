@@ -18,6 +18,8 @@ const FIXTURES = path.join(__dirname, '.fixtures');
 app.setPath('userData', path.join(WORK, 'userdata'));
 // Altyazı modelleri testler arasında saklansın (ilk çalıştırmada uygulamanın kendi indirme sistemiyle iner)
 process.env.PIXEL_EDIT_MODELS_DIR = path.join(__dirname, '.models');
+// yapay zeka motorları testlerde 5 sn boşta kalınca kapansın: belleği tutup sonraki video testlerini yavaşlatmasın
+process.env.PIXEL_EDIT_WORKER_IDLE_MS = '5000';
 
 /* ---------- sahte pencereler (testte gerçek dosya penceresine tıklanamaz) ---------- */
 

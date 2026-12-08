@@ -442,6 +442,23 @@ body.no-anim .logo-icon {
   border: 2px solid #000000;
 }
 
+.frame-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.frame-layer video,
+.frame-layer img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  visibility: hidden;
+}
+
+#fxCanvas2,
 #fxCanvas {
   position: absolute;
   inset: 0;
@@ -794,6 +811,11 @@ body.row-resizing * {
   background-image: repeating-linear-gradient(90deg, rgba(0, 0, 0, 0.22) 0 2px, transparent 2px 4px);
 }
 
+/* V2 OVERLAY: üst katman klipleri (biraz farklı renk) */
+.clip-overlay {
+  background: color-mix(in srgb, var(--accent) 60%, #ffffff);
+}
+
 /* A3 MUSIC: ses dosyaları */
 .clip-music {
   bottom: auto;
@@ -886,7 +908,8 @@ body.tool-cut .clip-handle {
   cursor: grabbing;
 }
 
-#snapBtn.active {
+#snapBtn.active,
+#rippleBtn.active {
   background: var(--accent2);
   color: #000000;
 }
@@ -1212,6 +1235,37 @@ body.moving-panel * {
   flex-shrink: 0;
 }
 
+/* çökme kurtarma kutusu */
+.recover-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 10px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border: 3px solid var(--accent);
+}
+
+.recover-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.recover-text b {
+  font-family: 'Press Start 2P', monospace;
+  font-size: 9px;
+  color: var(--accent);
+}
+
+.recover-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .recent-empty {
   padding: 20px 0;
   text-align: center;
@@ -1514,6 +1568,14 @@ body.moving-panel * {
 #mediaProps .hint + div > .section-title:first-child,
 #mediaProps .hint + .section-title {
   margin-top: 14px;
+}
+
+.frame-buttons {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+#layerSwap {
+  margin-top: 8px;
 }
 
 .speed-buttons {

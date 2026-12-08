@@ -253,11 +253,19 @@ const makeRoom = (type, point, len) => {
 
 // Kaynağın tamamını timeline'da "point" anına yerleştir.
 // video: video + ses klibi (V1 + A1); fotoğraf: sadece V1'e 5 sn; müzik: A3 MUSIC kanalına (yer açmaya gerek yok)
-const insertSourceAt = (src, point) => {
+const insertSourceAt = (src, point, { layer } = {}) => {
   const isImage = src.kind === 'image';
   const len = isImage ? IMAGE_SECONDS : src.duration;
   const added = [];
   record(() => {
+    if (layer === 'overlay') {
+      // V2 OVERLAY: sadece görüntü (sesi yok), V2'de yer açılır
+      makeRoom('overlay', point, len);
+      const clip = { id: nextId++, type: 'overlay', sourceId: src.id, start: point, end: point + len, in: isImage ? IMAGE_SOURCE_SECONDS / 2 : 0 };
+      added.push(clip.id);
+      mediaClips.push(clip);
+      return;
+    }
     if (src.kind === 'music') {
       const clip = { id: nextId++, type: 'music', sourceId: src.id, start: point, end: point + len, in: 0, ...AUDIO_DEFAULTS };
       added.push(clip.id);

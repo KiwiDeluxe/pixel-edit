@@ -25,6 +25,7 @@ const MENU_ACTIONS = {
   paste: () => pasteClip(),
   duplicate: () => duplicateSelected(),
   delete: () => deleteSelected(),
+  closeGaps: () => closeGaps(),
   tool: (value) => setTool(value),
   snap: () => setSnap(!timeline.snap),
   // VIEW
@@ -70,7 +71,7 @@ const SHORTCUTS = [
   ['EDIT', [
     ['Cmd + Z', 'Undo'], ['Shift + Cmd + Z', 'Redo'], ['S', 'Split at playhead'],
     ['Cmd + C / Cmd + V', 'Copy clip / paste at playhead'], ['Cmd + D', 'Duplicate clip'],
-    ['Delete', 'Delete selected clip'], ['V', 'Select tool'], ['C', 'Cut tool'], ['N', 'Snap on / off']
+    ['Delete', 'Delete selected clip'], ['V', 'Select tool'], ['C', 'Cut tool'], ['N', 'Snap on / off'], ['R', 'Ripple on / off (delete closes the gap)']
   ]],
   ['TIMELINE', [
     ['=  /  -', 'Zoom in / out'], ['0', 'Fit timeline'], ['Pinch or Cmd + scroll', 'Zoom at the mouse'],

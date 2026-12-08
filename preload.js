@@ -42,6 +42,12 @@ contextBridge.exposeInMainWorld('pixelEdit', {
     ipcRenderer.on('voice:progress', (event, progress) => callback(progress));
   },
 
+  // otomatik kayıt (çökme kurtarma)
+  writeAutosave: (project, meta) => ipcRenderer.invoke('autosave:write', project, meta),
+  getAutosave: () => ipcRenderer.invoke('autosave:info'),
+  openAutosave: () => ipcRenderer.invoke('autosave:open'),
+  clearAutosave: () => ipcRenderer.invoke('autosave:clear'),
+
   // proje kaydet / aç
   saveProject: (options) => ipcRenderer.invoke('project:save', options),
   openProject: (filePath) => ipcRenderer.invoke('project:open', filePath),

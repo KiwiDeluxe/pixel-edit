@@ -311,14 +311,11 @@ const VideoFX = (() => {
         }
       }
     }
-    // 5. GEÇİŞ: kararma ve pikselli blok maskesi (8 proje pikseli bloklar)
+    // 5. GEÇİŞ: saydamlaşma ve pikselli blok maskesi (8 proje pikseli bloklar).
+    // Saydamlık (alpha) ile: V1'de alttaki siyah zemin görünür (= kararma), V2'de alttaki video görünür.
     if (fx.fxFade != null && fx.fxFade < 1) {
       const k = Math.max(0, fx.fxFade);
-      for (let i = 0; i < data.length; i += 4) {
-        data[i] *= k;
-        data[i + 1] *= k;
-        data[i + 2] *= k;
-      }
+      for (let i = 3; i < data.length; i += 4) data[i] *= k;
     }
     if (fx.fxMask) {
       const { type, p } = fx.fxMask;
@@ -335,12 +332,7 @@ const VideoFX = (() => {
           const x0 = Math.floor(bx * block);
           const x1 = Math.min(w, Math.floor((bx + 1) * block));
           for (let y = y0; y < y1; y++) {
-            for (let x = x0; x < x1; x++) {
-              const i = (y * w + x) * 4;
-              data[i] = 0;
-              data[i + 1] = 0;
-              data[i + 2] = 0;
-            }
+            for (let x = x0; x < x1; x++) data[(y * w + x) * 4 + 3] = 0;
           }
         }
       }
