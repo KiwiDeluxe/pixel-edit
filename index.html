@@ -40,6 +40,7 @@
           <button class="dropdown-item" data-action="paste"><b>Paste at Playhead</b><span>&#8984;V</span></button>
           <button class="dropdown-item" data-action="duplicate"><b>Duplicate Clip</b><span>&#8984;D</span></button>
           <button class="dropdown-item" data-action="delete"><b>Delete Selected Clip</b><span>&#9003;</span></button>
+          <button class="dropdown-item" data-action="deleteLinked"><b>Delete Video + Sound</b><span>&#8679;&#9003;</span></button>
           <button class="dropdown-item" data-action="closeGaps"><b>Close Gaps</b><span></span></button>
           <div class="dropdown-sep"></div>
           <button class="dropdown-item" data-action="tool" data-value="select"><b>Select Tool</b><span>V</span></button>
@@ -180,6 +181,10 @@
           <p class="hint">Changes the video and its sound together. Clips after it move to make room.</p>
         </div>
         <p class="hint" id="videoHint">To change the volume, select its audio clip on the A1 track.</p>
+        <div class="crush-presets delete-buttons" id="videoDelete">
+          <button id="deleteVideoOnly" title="Delete">DELETE VIDEO, KEEP SOUND</button>
+          <button id="deleteVideoSound" title="Shift + Delete">DELETE VIDEO + SOUND</button>
+        </div>
         <div id="videoFxControls">
           <p class="section-title">VIDEO FX</p>
           <div class="crush-presets" id="fxPresets"></div>

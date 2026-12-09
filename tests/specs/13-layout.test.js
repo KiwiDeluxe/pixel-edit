@@ -9,15 +9,25 @@ const setInput = (sel, v) => `(() => { const el = document.querySelector('${sel}
 module.exports = {
   name: 'layout',
   timeout: 400000,
-  run: async ({ js, expect, wait, importFixture, work, dialogs, reload, frameColor, drag }) => {
+  run: async ({ js, expect, wait, importFixture, work, dialogs, reload, frameColor, drag, key }) => {
     /* ---------- RIPPLE DELETE / CLOSE GAPS ---------- */
     await importFixture('A'); // 0-20
     await importFixture('B'); // 20-28
     await js("textClips.push(newTextClip({ text: 'after', start: 22, end: 24 })); buildTracks(); true");
     expect('RIPPLE is on by default', await js("timeline.ripple && document.querySelector('#rippleBtn').classList.contains('active')"));
-    await js("selectClip(mediaClips.find((c) => c.type === 'video' && c.sourceId === 1).id); document.activeElement.blur(); deleteSelected(); true");
+    // Delete: sadece görüntü gider, sesi A1'de kalır (ripple da kaydırmaz: aralık hâlâ dolu)
+    await js("selectClip(mediaClips.find((c) => c.type === 'video' && c.sourceId === 1).id); document.activeElement.blur(); true");
+    expect('video clip shows DELETE VIDEO, KEEP SOUND buttons', await js("!document.querySelector('#videoDelete').hidden"));
+    await key('Delete');
+    const only = await js("({ media: mediaClips.map((c) => c.type + ':' + c.sourceId + '@' + c.start).sort(), status: document.querySelector('#status').textContent })");
+    expect('Delete removes only the video, its sound stays', only.media.join() === 'audio:1@0,audio:2@20,video:2@20', JSON.stringify(only));
+    expect('status explains the sound stayed', /SOUND STAYS/.test(only.status), only.status);
+    await js('undo(); true');
+    // Shift + Delete: görüntü + ses birlikte, ripple boşluğu kapatır
+    await js("selectClip(mediaClips.find((c) => c.type === 'video' && c.sourceId === 1).id); document.activeElement.blur(); true");
+    await key('Delete', ['shift']);
     const rip = await js("({ media: mediaClips.map((c) => c.type + ':' + c.sourceId + '@' + c.start).sort(), text: textClips[0].start })");
-    expect('ripple delete removes the video AND its sound', rip.media.length === 2 && rip.media.every((m) => m.endsWith(':2@0')), JSON.stringify(rip));
+    expect('Shift+Delete removes the video AND its sound (ripple closes the gap)', rip.media.length === 2 && rip.media.every((m) => m.endsWith(':2@0')), JSON.stringify(rip));
     expect('everything after moves left (text stays in sync)', rip.text === 2, rip.text);
     await js('undo(); true');
     expect('ripple delete is one undo step', await js("mediaClips.length === 4 && textClips[0].start === 22"));

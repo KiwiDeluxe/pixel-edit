@@ -539,15 +539,21 @@ const setRipple = (on) => {
   localStorage.setItem('pixelEditRipple', on ? '1' : '0');
 };
 
-const deleteSelected = () => {
+/*
+  SİLME:
+  - Delete / Backspace: SADECE seçili klip. Videoyu silersen sesi A1'de kalır (ya da tersi).
+  - Shift + Delete (withLinked): video ile sesi birlikte.
+  RIPPLE açıksa: silinen aralık V1 ve A1'de tamamen boşaldıysa arkadaki her şey sola kayar (boşluk kapanır).
+*/
+const deleteSelected = ({ withLinked = false } = {}) => {
   const clip = findClip(selectedId);
   if (!clip) {
     return;
   }
   const shape = clipShape(clip);
-  // RIPPLE açıkken V1/A1 klibi: videosu ve sesi birlikte gider, arkadakiler boşluğu kapatır
   const ripple = timeline.ripple && MAIN_TYPES.includes(clip.type);
-  const partner = ripple ? linkedPartner(clip) : null;
+  const partner = withLinked && MAIN_TYPES.includes(clip.type) ? linkedPartner(clip) : null;
+  const keptSound = clip.type === 'video' && !partner && !!linkedPartner(clip);
   const gone = [clip, partner].filter(Boolean);
   const partnerShape = partner && clipShape(partner);
   record(() => {
@@ -566,7 +572,11 @@ const deleteSelected = () => {
   fillInspector();
   buildTracks();
   syncMedia(true);
-  setStatus(clip.type === 'text' ? 'TEXT DELETED' : clip.type.toUpperCase() + ' CLIP DELETED');
+  setStatus(clip.type === 'text' ? 'TEXT DELETED'
+    : partner ? 'VIDEO + SOUND DELETED'
+      : keptSound
+        ? 'VIDEO DELETED - ITS SOUND STAYS ON A1 (SHIFT+DELETE REMOVES BOTH)'
+        : clip.type.toUpperCase() + ' CLIP DELETED');
   playSound('remove');
   if (shape) shatterFx(shape.rect, shape.color);
 };
@@ -1055,7 +1065,7 @@ const initTimeline = () => {
     if (isTyping(e.target) || isModalOpen() || e.metaKey || e.ctrlKey) {
       return;
     }
-    if (e.key === 'Delete' || e.key === 'Backspace') deleteSelected();
+    if (e.key === 'Delete' || e.key === 'Backspace') deleteSelected({ withLinked: e.shiftKey }); // Shift: sesiyle birlikte
     if (e.key === 'v' || e.key === 'V') setTool('select');
     if (e.key === 'c' || e.key === 'C') setTool('cut');
     if (e.key === 's' || e.key === 'S') splitAtPlayhead();

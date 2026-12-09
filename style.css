@@ -1643,6 +1643,11 @@ body.moving-panel * {
   margin-top: 8px;
 }
 
+.delete-buttons {
+  grid-template-columns: 1fr 1fr;
+  margin-top: 8px;
+}
+
 .speed-buttons {
   grid-template-columns: repeat(6, 1fr);
 }

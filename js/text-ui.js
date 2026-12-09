@@ -31,6 +31,8 @@ const fillMediaInspector = (clip) => {
     : `Length ${(clip.end - clip.start).toFixed(1)}s  ·  from ${clip.in.toFixed(1)}s of the ${clip.type === 'music' ? 'file' : 'video'}`;
   panel.querySelector('#audioControls').hidden = !isAudio;
   panel.querySelector('#videoHint').hidden = isAudio || isImage;
+  // V1 videosu: sadece görüntüyü sil (ses kalsın) ya da ikisini birden
+  panel.querySelector('#videoDelete').hidden = !(clip.type === 'video' && linkedPartner(clip));
   panel.querySelector('#voiceControls').hidden = !isVoice;
   // hız: video, V2 videosu ve videonun ses klipleri (fotoğraf, müzik, yapay zeka sesi hariç)
   panel.querySelector('#speedControls').hidden = isImage || !['video', 'audio', 'overlay'].includes(clip.type);
@@ -531,6 +533,9 @@ const initText = () => {
       }
     });
   });
+
+  document.querySelector('#deleteVideoOnly').addEventListener('click', () => deleteSelected());
+  document.querySelector('#deleteVideoSound').addEventListener('click', () => deleteSelected({ withLinked: true }));
 
   // kadraj düğmeleri
   document.querySelector('#frameFit').addEventListener('click', () => setFrame({ ...FRAME_DEFAULTS, tRot: frameProps(selectedVisual() || {}).tRot }, 'FIT'));

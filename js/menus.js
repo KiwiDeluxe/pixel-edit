@@ -25,6 +25,7 @@ const MENU_ACTIONS = {
   paste: () => pasteClip(),
   duplicate: () => duplicateSelected(),
   delete: () => deleteSelected(),
+  deleteLinked: () => deleteSelected({ withLinked: true }),
   closeGaps: () => closeGaps(),
   tool: (value) => setTool(value),
   snap: () => setSnap(!timeline.snap),
@@ -53,6 +54,7 @@ const MENU_OPENERS = {
     menu.querySelector('[data-action="undo"]').disabled = !undoStack.length;
     menu.querySelector('[data-action="redo"]').disabled = !redoStack.length;
     menu.querySelector('[data-action="delete"]').disabled = !findClip(selectedId);
+    menu.querySelector('[data-action="deleteLinked"]').disabled = !mediaClips.some((c) => c.id === selectedId && MAIN_TYPES.includes(c.type));
     menu.querySelector('[data-action="copy"]').disabled = !findClip(selectedId);
     menu.querySelector('[data-action="duplicate"]').disabled = !findClip(selectedId);
     menu.querySelector('[data-action="paste"]').disabled = !clipboard || !isReady();
@@ -71,7 +73,7 @@ const SHORTCUTS = [
   ['EDIT', [
     ['Cmd + Z', 'Undo'], ['Shift + Cmd + Z', 'Redo'], ['S', 'Split at playhead'],
     ['Cmd + C / Cmd + V', 'Copy clip / paste at playhead'], ['Cmd + D', 'Duplicate clip'],
-    ['Delete', 'Delete selected clip'], ['V', 'Select tool'], ['C', 'Cut tool'], ['N', 'Snap on / off'], ['R', 'Ripple on / off (delete closes the gap)']
+    ['Delete', 'Delete selected clip (deleting a video keeps its sound)'], ['Shift + Delete', 'Delete a video together with its sound'], ['V', 'Select tool'], ['C', 'Cut tool'], ['N', 'Snap on / off'], ['R', 'Ripple on / off (delete closes the gap)']
   ]],
   ['TIMELINE', [
     ['=  /  -', 'Zoom in / out'], ['0', 'Fit timeline'], ['Pinch or Cmd + scroll', 'Zoom at the mouse'],

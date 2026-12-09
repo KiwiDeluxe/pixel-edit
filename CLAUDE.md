@@ -202,8 +202,10 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
 - RENKLİ ARKA PLAN (+ COLOR, MEDIA başlığı): 8 hazır renk + renk seçici (`addColor`, `COLOR_SWATCHES`). Kaynak = kind 'image' + `color`;
   resmi color-image.js (16x16 PNG, userData/colors, IPC media:color). Ekranı tamamen doldurur (önizleme object-fit fill / canvas tam,
   export scale oranı korumadan). Proje açılırken resim her zaman yeniden üretilir (main.js readProject).
-- RIPPLE (varsayılan açık, R / RIPPLE düğmesi, localStorage `pixelEditRipple`): V1/A1 klibi silinince eşiyle (`linkedPartner`) birlikte gider,
-  o aralık V1/A1'de boşsa arkasındaki HER ŞEY (yazı, ses, müzik dahil) sola kayar (`closeRange`). EDIT > Close Gaps (`closeGaps`, `mainGaps`).
+- SİLME (kullanıcı isteği): Delete = SADECE seçili klip (videoyu silince sesi A1'de kalır); Shift+Delete / inspector "DELETE VIDEO + SOUND" /
+  EDIT > Delete Video + Sound = eşiyle (`linkedPartner`) birlikte (`deleteSelected({ withLinked })`).
+- RIPPLE (varsayılan açık, R / RIPPLE düğmesi, localStorage `pixelEditRipple`): silinen aralık V1 ve A1'de tamamen boşaldıysa
+  arkasındaki HER ŞEY (yazı, ses, müzik dahil) sola kayar (`closeRange`). EDIT > Close Gaps (`closeGaps`, `mainGaps`).
 - OTOMATİK KAYIT: kaydedilmemiş değişiklik varsa 30 sn'de bir userData/autosave/latest.pxe (`autosaveNow`; IPC autosave:write/info/open/clear,
   main.js `readProject` ortak okuma). Kaydedince / yeni proje / başka proje açınca silinir. Açılış ekranında "UNSAVED WORK FOUND · RECOVER"
   (`openProject(null, { recover: true })`: kurtarılan iş kaydedilmemiş durumda, asıl yolu korunur).
