@@ -161,6 +161,8 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   FILE > New Project / Cmd+N (`newProject`, `clearProject`).
   Klipler (yazı/video/ses) gövdesinden kaydırılır, kenarından kısaltılır/uzatılır (kısaltırken komşunun içine giremez, kaynağın dışına uzayamaz).
   Video/ses klibi diğer kliplerin üstünden serbestçe sürüklenir; bırakınca MOUSE'un altındaki klibin önüne/arkasına "araya yerleşir" (rearrange: eski yer kapanır, yeni yerde açılır; A B C -> C'yi öne = C A B). Sürüklerken cyan çizgi girecek yeri gösterir (`findInsertTarget`, `applyRearrange`). Boş alana bırakılırsa olduğu yerde kalır.
+  Kenar yakalama: klibin iki ucunun 10 ekran pikseli yakını da uzat/kısalt (`edgeAt`, `EDGE_PX`; seçim timeline'ı yeniden çizdiği için
+  kenar seçimden ÖNCE ölçülür), yaklaşınca ↔ imleci ve beyaz tutamaç (.edge-left/.edge-right).
   CUT aracı (C) ile klibe tıklayınca o noktadan bölünür; S = playhead'den böl (seçili klip ya da altındaki tümü); V = SELECT; Delete/Backspace = seçili klibi sil.
   Video klibi olmayan yerde önizleme siyah. Boş timeline alanına bas-sürükle = scrub. Infinity süreli webm'ler otomatik düzeltiliyor.
   Timeline uzunluğu = en sondaki klibin bittiği an (`updateDuration`, `buildTracks` içinde her seferinde).

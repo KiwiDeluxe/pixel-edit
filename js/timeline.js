@@ -81,6 +81,18 @@ const makeClipEl = (clip, label, extraClass) => {
   // klibe tıklamak timeline'da "zıplama" yapmasın
   el.addEventListener('click', (e) => e.stopPropagation());
   el.addEventListener('mousedown', (e) => onClipMouseDown(e, clip));
+  // kenara yaklaşınca ↔ imleci ve tutamaç yanar: uzatılabileceği belli olsun
+  el.addEventListener('mousemove', (e) => {
+    if (e.buttons || timeline.tool !== 'select') return;
+    const edge = edgeAt(el, e.clientX);
+    el.style.cursor = edge ? 'ew-resize' : '';
+    el.classList.toggle('edge-left', edge === 'left');
+    el.classList.toggle('edge-right', edge === 'right');
+  });
+  el.addEventListener('mouseleave', () => {
+    el.classList.remove('edge-left', 'edge-right');
+    el.style.cursor = '';
+  });
   return el;
 };
 
@@ -671,6 +683,17 @@ const setSnap = (on) => {
   playSound('click');
 };
 
+/* --- KENAR YAKALAMA: klibin iki ucunun yakını (ekranda 10px) uzatma/kısaltma bölgesi --- */
+const EDGE_PX = 10;
+const edgeAt = (el, clientX) => {
+  const r = el.getBoundingClientRect();
+  // çok dar klipte ortası taşımaya kalsın: kenar bölgesi en fazla klibin üçte biri
+  const edge = Math.min(EDGE_PX, r.width / 3);
+  if (clientX - r.left <= edge) return 'left';
+  if (r.right - clientX <= edge) return 'right';
+  return null;
+};
+
 // Klip üzerinde mouse: CUT aracıyla böl, SELECT aracıyla kaydır / kenarından kısalt-uzat
 const onClipMouseDown = (e, clip) => {
   e.preventDefault();
@@ -696,9 +719,12 @@ const onClipMouseDown = (e, clip) => {
     return;
   }
 
+  // kenarın EDGE_PX yakınına basmak da uzatma/kısaltma sayılır (ince tutamacı tam tutturmak zor).
+  // ÖNCE ölç: seçim timeline'ı yeniden çizer, eski eleman ekrandan kalkar
+  const edge = edgeAt(e.currentTarget, e.clientX);
   selectClip(clip.id);
 
-  let mode = 'move';
+  let mode = edge || 'move';
   if (e.target.classList.contains('clip-handle-left')) mode = 'left';
   if (e.target.classList.contains('clip-handle-right')) mode = 'right';
 

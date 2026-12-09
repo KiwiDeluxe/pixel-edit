@@ -1008,6 +1008,15 @@ body.tool-cut .clip-handle {
 .clip-handle-left { left: 0; }
 .clip-handle-right { right: 0; }
 
+/* kenar yakalanınca tutamaç beyaz yanar, içinde piksel "tırtık" */
+.clip.edge-left .clip-handle-left,
+.clip.edge-right .clip-handle-right {
+  width: 8px;
+  background:
+    repeating-linear-gradient(0deg, #000000 0 2px, transparent 2px 4px) center / 2px 60% no-repeat,
+    #ffffff;
+}
+
 .playhead {
   position: absolute;
   top: 0;

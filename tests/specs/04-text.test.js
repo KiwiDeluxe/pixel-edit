@@ -60,6 +60,23 @@ module.exports = {
     expect('PLAY THIS TEXT stops at the end of the text', !play.playing && Math.abs(play.t - 1.8) < 0.05, JSON.stringify(play));
     await js('pause(); true');
 
+    // --- timeline'da yazının uzunluğu: kenarın yakınından tutup çekince uzar (ince tutamacı tam tutturmak gerekmez)
+    await js("(() => { textClips = [newTextClip({ text: 'stretch me', start: 2, end: 5 })]; fitZoom(); selectClip(null); return true; })()");
+    await wait(200);
+    const edge = await js("(() => { const r = clipEl(textClips[0].id).getBoundingClientRect(); return { x: Math.round(r.right - 7), y: Math.round(r.top + r.height / 2), pps: timeline.pps, left: Math.round(r.left + 6) }; })()");
+    await drag(edge.x, edge.y, Math.round(edge.pps), 0);
+    const grown = await js('[textClips[0].start, textClips[0].end]');
+    expect('dragging near the right edge makes the text longer', grown[0] === 2 && Math.abs(grown[1] - 6) < 0.15, JSON.stringify(grown));
+    const leftEdge = await js("(() => { const r = clipEl(textClips[0].id).getBoundingClientRect(); return { x: Math.round(r.left + 6), y: Math.round(r.top + r.height / 2) }; })()");
+    await drag(leftEdge.x, leftEdge.y, Math.round(edge.pps), 0);
+    const shrunk = await js('[textClips[0].start, textClips[0].end]');
+    expect('dragging near the left edge makes it start later', Math.abs(shrunk[0] - 3) < 0.15 && Math.abs(shrunk[1] - grown[1]) < 1e-6, JSON.stringify(shrunk));
+    const mid = await js("(() => { const r = clipEl(textClips[0].id).getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()");
+    const lenBefore = await js('textClips[0].end - textClips[0].start');
+    await drag(mid.x, mid.y, Math.round(edge.pps), 0);
+    const moved = await js('[textClips[0].start, textClips[0].end]');
+    expect('dragging the middle still moves it (same length)', Math.abs(moved[1] - moved[0] - lenBefore) < 1e-6 && moved[0] > shrunk[0] + 0.5, JSON.stringify({ moved, lenBefore, mid }));
+
     // --- YAZI KUTUSU: uzun yazı kutu genişliğinde alt satıra geçer
     const LONG = 'This is a very long sentence that would never fit on one single line of the video';
     const wrapInfo = await js(`(() => {
