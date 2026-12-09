@@ -39,7 +39,7 @@ const buildProjectData = () => {
     // yapay zeka sesleri: sadece timeline'da kullanılanlar (kind: 'voice')
     sources: sources
       .filter((src) => !src.removed && (src.kind !== 'voice' || mediaClips.some((c) => c.sourceId === src.id)))
-      .map(({ id, name, path, kind }) => (kind ? { id, name, path, kind } : { id, name, path })),
+      .map(({ id, name, path, kind, color }) => ({ id, name, path, ...(kind ? { kind } : {}), ...(color ? { color } : {}) })),
     mediaClips: clips.media,
     textClips: clips.text,
     nextId,

@@ -6,6 +6,8 @@ const { exportVideo, cancelExport, getExportFps } = require('./exporter');
 const mediaAnalysis = require('./media-analysis');
 const subtitles = require('./subtitles');
 const voice = require('./voice');
+const { colorImage } = require('./color-image');
+const colorsDir = () => path.join(app.getPath('userData'), 'colors');
 
 const pencereAc = () => {
   const pencere = new BrowserWindow({
@@ -133,8 +135,11 @@ const readProject = (filePath, baseDir = path.dirname(filePath)) => {
       source.path,
       source.relativePath && path.resolve(baseDir, source.relativePath)
     ];
-    const found = candidates.find((candidate) => candidate && fs.existsSync(candidate)) || null;
-    return { id: source.id, name: source.name, kind: source.kind, path: found, url: found ? pathToFileURL(found).href : null };
+    // renkli arka plan: resmi her zaman yeniden üretilebilir (başka bilgisayarda da açılır)
+    const found = source.color
+      ? colorImage(colorsDir(), source.color)
+      : candidates.find((candidate) => candidate && fs.existsSync(candidate)) || null;
+    return { id: source.id, name: source.name, kind: source.kind, color: source.color, path: found, url: found ? pathToFileURL(found).href : null };
   });
 
   return { filePath, project, sources };
@@ -227,6 +232,11 @@ ipcMain.handle('project:locate-video', async (event, name) => {
 
 ipcMain.handle('media:thumbnails', (event, sourcePath, duration) => mediaAnalysis.thumbnails(sourcePath, duration));
 ipcMain.handle('media:peaks', (event, sourcePath) => mediaAnalysis.peaks(sourcePath));
+// RENKLİ ARKA PLAN: düz renk resmi (userData/colors)
+ipcMain.handle('media:color', (event, hex) => {
+  const file = colorImage(colorsDir(), hex);
+  return { path: file, url: pathToFileURL(file).href };
+});
 
 /* ---------- OTOMATİK ALTYAZI ---------- */
 

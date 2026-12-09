@@ -829,6 +829,62 @@ body.row-resizing * {
   background-image: none;
 }
 
+/* MEDIA başlığındaki düğmeler ve renk kutusu */
+.media-buttons {
+  display: flex;
+  gap: 6px;
+}
+
+.panel-header {
+  position: relative;
+}
+
+.color-pop {
+  position: absolute;
+  top: 100%;
+  right: 8px;
+  z-index: 60;
+  width: 230px;
+  padding: 12px;
+  background: var(--panel);
+  border: 3px solid #000000;
+  box-shadow: 4px 4px 0 #000000;
+}
+
+.color-swatches {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.color-swatches button {
+  height: 34px;
+  border: 3px solid #000000;
+  box-shadow: 2px 2px 0 #000000;
+  cursor: pointer;
+}
+
+.color-swatches button:hover {
+  transform: translate(-1px, -1px);
+}
+
+.color-custom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.color-custom span {
+  flex: 1;
+}
+
+/* renkli arka plan: ekranı tamamen doldurur */
+.frame .frame-color,
+.frame-layer .frame-color {
+  object-fit: fill;
+}
+
 /* medya listesinde müzik: nota simgesi */
 .media-music .media-thumb {
   display: flex;

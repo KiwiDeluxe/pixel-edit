@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('pixelEdit', {
   // timeline'daki küçük kareler ve ses dalgası
   getThumbnails: (sourcePath, duration) => ipcRenderer.invoke('media:thumbnails', sourcePath, duration),
   getPeaks: (sourcePath) => ipcRenderer.invoke('media:peaks', sourcePath),
+  makeColorImage: (hex) => ipcRenderer.invoke('media:color', hex),
 
   // otomatik altyazı (Whisper)
   getSubtitleModels: () => ipcRenderer.invoke('subs:models'),

@@ -48,6 +48,7 @@ const layer2Element = (src) => {
       el.preload = 'auto';
     }
     el.src = src.url;
+    if (src.color) el.classList.add('frame-color');
     document.querySelector('#layer2').appendChild(el);
     src.video2 = el;
   }
@@ -188,10 +189,14 @@ const drawLayerFx = (layer) => {
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, pw, ph);
   }
-  const vw = el.videoWidth || el.naturalWidth || pw;
-  const vh = el.videoHeight || el.naturalHeight || ph;
-  const fit = Math.min(pw / vw, ph / vh);
-  ctx.drawImage(el, (pw - vw * fit) / 2, (ph - vh * fit) / 2, vw * fit, vh * fit);
+  if (src.color) {
+    ctx.drawImage(el, 0, 0, pw, ph); // renkli arka plan: ekranı doldurur
+  } else {
+    const vw = el.videoWidth || el.naturalWidth || pw;
+    const vh = el.videoHeight || el.naturalHeight || ph;
+    const fit = Math.min(pw / vw, ph / vh);
+    ctx.drawImage(el, (pw - vw * fit) / 2, (ph - vh * fit) / 2, vw * fit, vh * fit);
+  }
   const started = performance.now();
   const image = ctx.getImageData(0, 0, pw, ph);
   VideoFX.apply(image.data, pw, ph, fx, { projectWidth: project.width, projectHeight: project.height, time: timeline.time });

@@ -166,7 +166,7 @@ const prerenderVideoFx = (source, clip, job, outPath, onFrame) =>
     const decoder = spawn(ffmpegPath, [
       '-hide_banner', ...input, '-an',
       // V1: kenarlar siyah; V2 (overlay): kenarlar saydam. Saydamlık geçişler için korunur (rgba -> ffv1 bgra)
-      '-vf', `${speed !== 1 ? `setpts=(PTS-STARTPTS)/${speed},` : ''}scale=${W}:${H}:force_original_aspect_ratio=decrease,format=rgba,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=${clip.layer2 ? 'black@0' : 'black'},setsar=1,fps=${fps}`,
+      '-vf', `${speed !== 1 ? `setpts=(PTS-STARTPTS)/${speed},` : ''}scale=${W}:${H}${source.color ? '' : ':force_original_aspect_ratio=decrease'},format=rgba,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=${clip.layer2 ? 'black@0' : 'black'},setsar=1,fps=${fps}`,
       '-frames:v', String(Math.round(len * fps)),
       '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'
     ]);
@@ -245,7 +245,8 @@ const buildFilters = (job, probes) => {
     filters.push(
       `[${input}:v]trim=start=${num(from)}:end=${num(from + len * speed)},` +
         `setpts=${pts}+${num(clip.start)}/TB,` +
-        `scale=${fitW}:${fitH}:force_original_aspect_ratio=decrease,setsar=1${rotate}[v${i}]`
+        // renkli arka plan ekranı tamamen doldurur (oranı korunmaz)
+        `scale=${fitW}:${fitH}${source.color && !pre ? '' : ':force_original_aspect_ratio=decrease'},setsar=1${rotate}[v${i}]`
     );
     filters.push(`[${current}][v${i}]overlay=x='${x}':y='${y}':eof_action=pass[vb${i}]`);
     current = `vb${i}`;

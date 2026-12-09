@@ -137,7 +137,7 @@ const runExport = async (outPath) => {
   // sadece timeline'da kullanılan videolar FFmpeg'e girdi olarak verilir
   const used = new Set(mediaClips.map((c) => c.sourceId));
   // kind: fotoğraflar FFmpeg'e döngülü tek kare olarak girer
-  const jobSources = sources.filter((src) => used.has(src.id)).map(({ id, path, kind }) => ({ id, path, kind }));
+  const jobSources = sources.filter((src) => used.has(src.id)).map(({ id, path, kind, color }) => ({ id, path, kind, color }));
   // çıktı kare hızı: VİDEOLARIN hızının en az 48 fps'e ulaşan katı (yazı animasyonları önizlemedeki gibi akıcı olsun)
   const videoSources = sources.filter((src) => used.has(src.id) && !src.kind).map(({ id, path }) => ({ id, path }));
   const { outFps } = await window.pixelEdit.getExportFps(videoSources);

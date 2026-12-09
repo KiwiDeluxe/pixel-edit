@@ -197,6 +197,9 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   `npm run dist:check` = paketlenmiş uygulamada PIXEL_EDIT_SMOKE=1 (main.js `smokeTest`: ffmpeg + ses motoru + altyazı motoru ping).
   LOGO (kullanıcı isteği): glitch'lenen büyük SİYAH piksel, glitch izleri beyaz + gri tonları. `npm run icon` (scripts/make-icon.js):
   64x64 -> build/icon.png (Mac ikonu), sade 16x16 -> assets/logo.png (üst bar + About, 4 sn'de bir kısa glitch animasyonu). electron devDependencies'te.
+- RENKLİ ARKA PLAN (+ COLOR, MEDIA başlığı): 8 hazır renk + renk seçici (`addColor`, `COLOR_SWATCHES`). Kaynak = kind 'image' + `color`;
+  resmi color-image.js (16x16 PNG, userData/colors, IPC media:color). Ekranı tamamen doldurur (önizleme object-fit fill / canvas tam,
+  export scale oranı korumadan). Proje açılırken resim her zaman yeniden üretilir (main.js readProject).
 - RIPPLE (varsayılan açık, R / RIPPLE düğmesi, localStorage `pixelEditRipple`): V1/A1 klibi silinince eşiyle (`linkedPartner`) birlikte gider,
   o aralık V1/A1'de boşsa arkasındaki HER ŞEY (yazı, ses, müzik dahil) sola kayar (`closeRange`). EDIT > Close Gaps (`closeGaps`, `mainGaps`).
 - OTOMATİK KAYIT: kaydedilmemiş değişiklik varsa 30 sn'de bir userData/autosave/latest.pxe (`autosaveNow`; IPC autosave:write/info/open/clear,
@@ -222,12 +225,15 @@ Video/ses işleme için FFmpeg kullanılması planlanıyor.
   (fonksiyonların içindeki çağrılar sorun değil). Yeni kodu konusuna uygun dosyaya koy; yeni dosya eklersen index.html'e doğru sıraya ekle.
 
 ## Testler (ÖNEMLİ)
-- `npm test` uygulamayı gerçekten açıp tests/specs/*.test.js'i çalıştırır (~45 sn), sonunda ✅/❌ özeti. Belirli testler: `npm test -- media export`.
+- `npm test` uygulamayı gerçekten açıp tests/specs/*.test.js'i çalıştırır (~6 dk, en sonda spec başına süreler ⏱), sonunda ✅/❌ özeti. Belirli testler: `npm test -- media export`.
+- HIZ (kullanıcı bekletilmekten şikayetçi): geliştirirken sadece ilgili spec'leri koş; commit öncesi TEK tam test (testler çalışırken kod
+  dosyalarını düzenleme: her spec uygulamayı diskten yeniden yükler). Kaçan test olursa sadece onu tekrar koş, tam testi baştan koşma.
+  .dmg'yi sadece kullanıcı isterse yeniden üret (~5 dk). Paralel iki kol denendi: 4 çekirdekte kazanç yok (her spec 2x yavaşladı), kaldırıldı.
 - Her değişiklikten SONRA ve commit'ten ÖNCE `npm test` çalıştır; hepsi geçmeden commit atma. Yeni özellik = yeni/güncellenmiş test.
 - tests/run.js: test videolarını FFmpeg ile üretir (tests/.fixtures, git'e girmez), sahte kaydet/aç pencereleri (dialogs.saveQueue/openQueue),
   ayrı userData (gerçek ayarlara dokunmaz), setBackgroundThrottling(false). Yardımcılar: js, importFixture, key, drag, waitFor,
   frameColor / countPixels / audioLevel / audioFreq / probe (export edilen videoyu ölçmek için).
-- Specs: 01-basics, 02-media, 03-edit, 04-text, 05-audio, 06-project, 07-export, 08-juice, 09-subtitles, 10-voice (ses modeli de tests/.models'e iner), 11-videofx, 12-more-media (müzik, fotoğraf, hız, geçişler), 13-layout (ripple, otomatik kayıt, kadraj, V2).
+- Specs: 01-basics, 02-media, 03-edit, 04-text, 05-audio, 06-project, 07-export, 08-juice, 09-subtitles, 10-voice (ses modeli de tests/.models'e iner), 11-videofx, 12-more-media (müzik, fotoğraf, hız, geçişler), 13-layout (ripple, otomatik kayıt, kadraj, V2), 14-color.
 - Altyazı testleri macOS `say` ile TR/EN konuşma videosu üretir, doğruluğu kelime hata oranıyla ölçer; FAST modeli kullanır.
   Modeller tests/.models'te saklanır (git'e girmez; ilk çalıştırmada uygulamanın kendi indirme sistemiyle iner).
   BEST modeli de test etmek için: `PIXEL_EDIT_FULL_TESTS=1 npm test -- subtitles` (ilk sefer ~760 MB indirir).

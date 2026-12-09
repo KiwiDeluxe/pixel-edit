@@ -37,7 +37,8 @@ const createMediaItem = (src) => {
   item.querySelector('.media-name').textContent = src.name;
   item.querySelector('.media-meta').textContent =
     src.kind === 'music' ? `${formatDuration(src.duration)}  ·  AUDIO`
-      : src.kind === 'image' ? `PHOTO  ·  ${src.width}x${src.height}`
+      : src.color ? `COLOR  ·  ${src.color.toUpperCase()}`
+        : src.kind === 'image' ? `PHOTO  ·  ${src.width}x${src.height}`
         : `${formatDuration(src.duration)}  ·  ${src.width}x${src.height}`;
   if (src.kind) item.classList.add(`media-${src.kind}`);
 
@@ -109,6 +110,10 @@ const makeThumbnail = (src) => {
     thumb.textContent = '♪';
     return;
   }
+  if (src.color) {
+    thumb.style.background = src.color;
+    return;
+  }
   if (src.kind === 'image') {
     thumb.style.backgroundImage = `url("${src.url}")`;
     return;
@@ -154,18 +159,21 @@ const kindOfFile = (name, mime = '') => {
   return undefined;
 };
 
-const loadSource = ({ id, name, path, url, kind }) =>
+const loadSource = ({ id, name, path, url, kind, color }) =>
   new Promise((resolve, reject) => {
     const fail = () => reject(new Error(`Cannot load "${name}"`));
 
     if (kind === 'image') {
       const img = document.createElement('img');
       img.classList.add('frame-image');
+      if (color) img.classList.add('frame-color'); // renkli arka plan: ekranı doldurur
       img.draggable = false;
       const src = { id, name, path, url, kind, video: img, audio: null, duration: IMAGE_SOURCE_SECONDS, width: 0, height: 0, item: null, gain: null };
+      if (color) src.color = color;
       img.addEventListener('load', () => {
-        src.width = img.naturalWidth;
-        src.height = img.naturalHeight;
+        // renk: boyutu = proje boyutu (kadraj hesapları ekranı dolduran bir resim gibi yapsın)
+        src.width = color ? project.width || 1920 : img.naturalWidth;
+        src.height = color ? project.height || 1080 : img.naturalHeight;
         img.style.visibility = 'hidden';
         document.querySelector('#frame').prepend(img);
         resolve(src);
@@ -325,6 +333,66 @@ const importSource = async ({ name, path, url, kind = kindOfFile(name) }) => {
   }
 };
 
+/* --- RENKLİ ARKA PLAN (+ COLOR) --- */
+const COLOR_SWATCHES = [
+  ['#000000', 'Black'], ['#ffffff', 'White'], ['#808080', 'Gray'], ['#1a1625', 'Night'],
+  ['#ff5fa2', 'Pink'], ['#3ee6e6', 'Cyan'], ['#ffd24a', 'Yellow'], ['#9bbc0f', 'Game Boy']
+];
+const COLOR_NAMES = Object.fromEntries(COLOR_SWATCHES.map(([hex, name]) => [hex, name]));
+
+// Düz renk klibi ekle: fotoğraf gibi V1'in sonuna 5 sn (uzatılabilir, üstüne yazı/efekt konabilir)
+const addColor = async (hex) => {
+  const color = hex.toLowerCase();
+  const { path, url } = await window.pixelEdit.makeColorImage(color);
+  if (!isReady()) {
+    setResolution(1920, 1080); // ilk eklenen renk: 1080p proje
+    startTimeline();
+  }
+  const name = `${COLOR_NAMES[color] || 'Color'} ${color.toUpperCase()}`;
+  const src = await loadSource({ id: nextSourceId++, name, path, url, kind: 'image', color });
+  sources.push(src);
+  createMediaItem(src);
+  appendSource(src);
+  analyzeSource(src);
+  return src;
+};
+
+const initColorPicker = () => {
+  const pop = document.querySelector('#colorPop');
+  const swatches = document.querySelector('#colorSwatches');
+  const close = () => {
+    pop.hidden = true;
+  };
+  COLOR_SWATCHES.forEach(([hex, name]) => {
+    const button = document.createElement('button');
+    button.style.background = hex;
+    button.title = name;
+    button.dataset.color = hex;
+    button.addEventListener('click', () => {
+      close();
+      addColor(hex);
+    });
+    swatches.appendChild(button);
+  });
+  document.querySelector('#colorAdd').addEventListener('click', (e) => {
+    e.preventDefault();
+    close();
+    addColor(document.querySelector('#colorPick').value);
+  });
+  document.querySelector('#colorBtn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    pop.hidden = !pop.hidden;
+    if (!pop.hidden) animateEl(pop, 'pop-in', 200);
+  });
+  // dışarı tıklayınca / Esc ile kapansın
+  document.addEventListener('mousedown', (e) => {
+    if (!pop.hidden && !pop.contains(e.target) && e.target.id !== 'colorBtn') close();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') close();
+  });
+};
+
 // Bilgisayardan seçilen dosya
 const importFile = (file) =>
   importSource({
@@ -335,6 +403,7 @@ const importFile = (file) =>
   });
 
 const initMedia = () => {
+  initColorPicker();
   const videoInput = document.querySelector('#videoInput');
   videoInput.multiple = true; // birden fazla videoyu aynı anda seçebil
 

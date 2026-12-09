@@ -23,7 +23,8 @@ const fillMediaInspector = (clip) => {
   const isVoice = clip.type === 'voice';
   const isAudio = clip.type === 'audio' || isVoice || clip.type === 'music';
   const isImage = src && src.kind === 'image';
-  const kind = clip.type === 'overlay' ? `V2 ${isImage ? 'PHOTO' : 'OVERLAY'}` : isImage ? 'PHOTO' : clip.type.toUpperCase();
+  const still = src && src.color ? 'COLOR' : 'PHOTO';
+  const kind = clip.type === 'overlay' ? `V2 ${isImage ? still : 'OVERLAY'}` : isImage ? still : clip.type.toUpperCase();
   panel.querySelector('#mediaTitle').textContent = isVoice ? 'AI VOICE CLIP' : `${kind} · ${src ? src.name : '?'}`;
   panel.querySelector('#mediaInfo').textContent = isVoice || isImage
     ? `Length ${(clip.end - clip.start).toFixed(1)}s`

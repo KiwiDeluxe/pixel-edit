@@ -265,10 +265,13 @@ app.whenReady().then(async () => {
       .filter((file) => !only.length || only.some((name) => file.includes(name)))
       .sort();
 
+    const timings = [];
+    const suiteStart = Date.now();
     for (const file of specs) {
       const spec = require(path.join(__dirname, 'specs', file));
       current = spec.name || file;
       console.log(`\n▶ ${current}`);
+      const specStart = Date.now();
       const errorsBefore = env.consoleErrors.length;
       try {
         await env.reload();
@@ -283,11 +286,14 @@ app.whenReady().then(async () => {
       }
       const newErrors = env.consoleErrors.slice(errorsBefore);
       expect('no errors in the app console', newErrors.length === 0, newErrors.slice(0, 2).join(' | '));
+      timings.push([current, (Date.now() - specStart) / 1000]);
     }
 
     const failed = results.filter((r) => !r.ok);
     console.log(`\n${'='.repeat(50)}`);
     console.log(`${results.length - failed.length} passed, ${failed.length} failed`);
+    // her spec'in süresi (yavaş olanları görmek için)
+    console.log(`⏱  ${timings.map(([name, sec]) => `${name} ${Math.round(sec)}s`).join(' · ')}  ·  total ${Math.round((Date.now() - suiteStart) / 1000)}s`);
     failed.forEach((r) => console.log(`  ❌ [${r.spec}] ${r.label}  ${r.detail}`));
     exitCode = failed.length ? 1 : 0;
   } catch (error) {

@@ -75,7 +75,19 @@
   <aside class="panel media-panel" data-panel="media">
     <div class="panel-header">
       <h2>MEDIA</h2>
-      <label for="videoInput" class="btn btn-small">+ IMPORT</label>
+      <div class="media-buttons">
+        <button class="btn btn-small" id="colorBtn" title="Add a solid color background (black, white or any color)">+ COLOR</button>
+        <label for="videoInput" class="btn btn-small">+ IMPORT</label>
+      </div>
+      <div class="color-pop" id="colorPop" hidden>
+        <p class="section-title">BACKGROUND COLOR</p>
+        <div class="color-swatches" id="colorSwatches"></div>
+        <label class="color-custom">
+          <span>Any color</span>
+          <input type="color" id="colorPick" value="#ffffff">
+          <button class="btn btn-small" id="colorAdd">ADD</button>
+        </label>
+      </div>
       <input type="file" id="videoInput" accept="video/*,audio/*,image/*" multiple hidden>
     </div>
     <div class="panel-body" id="mediaList">
